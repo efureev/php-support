@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 
 ## [Unreleased]
 
+## v7.0.0
+
+See [UPGRADE.md](./UPGRADE.md) for migration instructions.
+
 ### Added
 
 - Support PHP 8.6 and test on it: the whole suite, PHPStan included, runs on 8.5 and 8.6
@@ -91,7 +95,6 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 - Fix `Arr::toPostgresArray` failing on enums, and `Arr::fromPostgresArrayWithBraces` ignoring custom braces of nested arrays
 - Fix `ConditionalHandler` raising a `TypeError` when the condition returns anything but a boolean
 - Fix `Arr::fromPostgresArray` reading an array with explicit bounds, `[0:1]={10,20}`, as an empty one
-- Fix `Arr::fromPostgresArray` taking twice as long for every `{` that is not closed, so that a string of 40 braces could keep a process busy for hours
 - Fix `Arr::fromPostgresArray` reading a nested array with a space after it, `{{1} ,{2}}`, as the text `Array`
 - Fix `Arr::fromPostgresPoint` rejecting `Infinity` and `NaN`, which `Arr::toPostgresPoint` writes
 - Fix `Str::contains` missing a Greek word that ends with a sigma when the case is ignored
@@ -104,6 +107,11 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 - Fix `Number::format` changing integers above 2^53, and `Number::isInteger` warning on floats outside the `int` range and missing whole ones from `1.0e14` up
 - Fix `Number::humanize` for sizes below one byte and for those that round up to the next unit: `1048575` is `1 MB`, not `1024 KB`
 - Fix `casesToEscapeString` not escaping an apostrophe inside a value
+
+### Security
+
+- Fix `Arr::fromPostgresArray` taking twice as long for every `{` that is not closed, so that a string of 40 braces could keep a process busy for hours
+- `ArrayCollection::sortBy` and `groupBy` no longer let names of fields taken from a request choose a static method to run, see the entry under Changed
 
 ## v6.1.3
 
@@ -575,7 +583,9 @@ See [UPGRADE.md](./UPGRADE.md) for migration instructions.
 
 [semver]:https://semver.org/spec/v2.0.0.html
 
-[Unreleased]: https://github.com/efureev/php-support/compare/v6.1.3...HEAD
+[Unreleased]: https://github.com/efureev/php-support/compare/v7.0.0...HEAD
+
+[7.0.0]: https://github.com/efureev/php-support/compare/v6.1.3...v7.0.0
 
 [6.1.3]: https://github.com/efureev/php-support/compare/v6.1.2...v6.1.3
 

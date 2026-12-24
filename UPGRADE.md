@@ -1,9 +1,9 @@
 # Upgrade guide
 
-- [6.1 → next release](#61--next-release)
+- [6.x → 7.0](#6x--70)
 - [5.x → 6.0](#5x--60)
 
-## 6.1 → next release
+## 6.x → 7.0
 
 PHP 8.6 is supported now, the other requirements are the same, and nothing is removed. What is
 different is the result for some inputs, listed here by area. The full list, with the plain bug
@@ -39,7 +39,7 @@ use `set()`.
 ```php
 $storage = new Storage(['db' => ['host' => 'a', 'port' => 5432]]);
 
-$storage->merge(['db' => ['host' => 'b']])->get('db.port');  // 6.1: null   next: 5432
+$storage->merge(['db' => ['host' => 'b']])->get('db.port');  // 6.1: null   7.0: 5432
 ```
 
 **More things are errors.** These used to go on with a wrong result:
@@ -65,15 +65,15 @@ same.
 $config = ['db.host' => 'a'];
 
 Arr::set($config, 'db.host', 'b');
-// 6.1: ['db.host' => 'a', 'db' => ['host' => 'b']]   next: ['db.host' => 'b']
+// 6.1: ['db.host' => 'a', 'db' => ['host' => 'b']]   7.0: ['db.host' => 'b']
 ```
 
 **`Arr::fromPostgresArray()` reads more literals correctly:**
 
 ```php
-Arr::fromPostgresArray("{it's,ok}");  // 6.1: []   next: ["it's", 'ok']
-Arr::fromPostgresArray('{-5}');       // 6.1: [-5.0]   next: [-5]
-Arr::fromPostgresArray('{007}');      // 6.1: [7]   next: ['007']
+Arr::fromPostgresArray("{it's,ok}");  // 6.1: []   7.0: ["it's", 'ok']
+Arr::fromPostgresArray('{-5}');       // 6.1: [-5.0]   7.0: [-5]
+Arr::fromPostgresArray('{007}');      // 6.1: [7]   7.0: ['007']
 ```
 
 **`Arr::flatten()` with a depth of 0 or less** returns the elements as they are. It used to flatten
@@ -84,8 +84,8 @@ all levels.
 ```php
 $pairs = (new ArrayCollection([1, 2, 3]))->chunk(2);
 
-count($pairs->flatten());                              // 6.1: 2   next: 3
-Arr::collapse([[1], new HashCollection(['a' => 2])]);  // 6.1: [1]   next: [0 => 1, 'a' => 2]
+count($pairs->flatten());                              // 6.1: 2   7.0: 3
+Arr::collapse([[1], new HashCollection(['a' => 2])]);  // 6.1: [1]   7.0: [0 => 1, 'a' => 2]
 ```
 
 ### Fields, keys and groups
@@ -97,15 +97,15 @@ function of that name. Pass a function as `strtolower(...)`.
 `groupBy`, `countBy` and `unique`. The field of an object used to read as `null`.
 
 ```php
-(new ArrayCollection([(object)['price' => 5], (object)['price' => 7]]))->sum('price');  // 6.1: 0   next: 12
+(new ArrayCollection([(object)['price' => 5], (object)['price' => 7]]))->sum('price');  // 6.1: 0   7.0: 12
 ```
 
 **A field with a dot in its name wins over a path** in `keyBy`, `pluck`, `sortBy` with several
 fields and `Func::dataGet()`, as in `Arr::get()`. For the path pass an array to `dataGet()`:
 
 ```php
-Arr::pluck([['a.b' => 1, 'a' => ['b' => 2]]], 'a.b');        // 6.1: [2]   next: [1]
-Func::dataGet(['a.b' => 1, 'a' => ['b' => 2]], 'a.b');       // 6.1: 2   next: 1
+Arr::pluck([['a.b' => 1, 'a' => ['b' => 2]]], 'a.b');        // 6.1: [2]   7.0: [1]
+Func::dataGet(['a.b' => 1, 'a' => ['b' => 2]], 'a.b');       // 6.1: 2   7.0: 1
 Func::dataGet(['a.b' => 1, 'a' => ['b' => 2]], ['a', 'b']);  // 2 in both
 ```
 
@@ -114,7 +114,7 @@ Func::dataGet(['a.b' => 1, 'a' => ['b' => 2]], ['a', 'b']);  // 2 in both
 ```php
 $prices = new ArrayCollection([['price' => 1.2], ['price' => 1.9]]);
 
-$prices->keyBy('price')->getKeys();  // 6.1: [1]   next: ['1.2', '1.9']
+$prices->keyBy('price')->getKeys();  // 6.1: [1]   7.0: ['1.2', '1.9']
 ```
 
 ### Enums and JSON
@@ -130,7 +130,7 @@ enum Status: string
 }
 
 Json::encode(['status' => Status::Draft]);
-// 6.1: '{"status":{"name":"Draft","value":"draft"}}'   next: '{"status":"draft"}'
+// 6.1: '{"status":{"name":"Draft","value":"draft"}}'   7.0: '{"status":"draft"}'
 ```
 
 **`json_encode()` writes a `GeoPoint` as `toJson()` does**, with `longitude` and `latitude`. If something
@@ -140,19 +140,19 @@ which `Json::encode()` asks before `toJson()`: a class of yours that extends `Ge
 
 ```php
 json_encode(new GeoPoint(37.6, 55.7));
-// 6.1: '{"x":37.6,"y":55.7}'   next: '{"longitude":37.6,"latitude":55.7}'
+// 6.1: '{"x":37.6,"y":55.7}'   7.0: '{"longitude":37.6,"latitude":55.7}'
 ```
 
 ### Strings and numbers
 
 ```php
-Str::toSnake('a1b2c3');                                         // 6.1: 'a_1_b2c_3'   next: 'a_1_b_2_c_3'
-Str::toCamel('مرحبا');                                          // 6.1: ''   next: 'مرحبا'
-Str::toLowerCamel('_UserId');                                   // 6.1: 'UserId'   next: 'userId'
-Str::truncate('The quick brown fox', 9);                        // 6.1: 'The...'   next: 'The quick...'
-Str::ucFirst('ß');                                              // 6.1: 'SS'   next: 'Ss'
-Str::replaceByTemplate('{a}', ['{a}' => '{b}', '{b}' => 'x']);  // 6.1: 'x'   next: '{b}'
-Number::safeInt("5\n");                                         // 6.1: 5   next: "5\n"
+Str::toSnake('a1b2c3');                                         // 6.1: 'a_1_b2c_3'   7.0: 'a_1_b_2_c_3'
+Str::toCamel('مرحبا');                                          // 6.1: ''   7.0: 'مرحبا'
+Str::toLowerCamel('_UserId');                                   // 6.1: 'UserId'   7.0: 'userId'
+Str::truncate('The quick brown fox', 9);                        // 6.1: 'The...'   7.0: 'The quick...'
+Str::ucFirst('ß');                                              // 6.1: 'SS'   7.0: 'Ss'
+Str::replaceByTemplate('{a}', ['{a}' => '{b}', '{b}' => 'x']);  // 6.1: 'x'   7.0: '{b}'
+Number::safeInt("5\n");                                         // 6.1: 5   7.0: "5\n"
 ```
 
 If you keep the results of `toSnake()` and the like for words with numbers in them, compare them
@@ -171,6 +171,9 @@ before the upgrade.
   change.
 - The string form of `ArrayCollection` ends with the id of the object instead of its hash.
 - `Arr::dataToArray()` does not call a method that overrides it for nested values.
+- `Arr` has new internal methods: `comparable()`, `field()`, `fieldsOf()`, `sortable()`, `toKey()` and
+  `withoutReferences()`. A class of yours that extends `Arr` and has a method of the same name with
+  another signature fails to load: rename it.
 - The package does not call its own global functions any more. If you replaced one of them to change
   how the package works, that has no effect.
 
