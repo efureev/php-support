@@ -56,7 +56,8 @@ A literal does not say what type the column has, so not every value survives the
   `100000.0`. An integer that an `int` cannot hold unchanged, too large or with leading zeros, stays
   a string.
 - **Booleans become the strings `'t'` and `'f'`**, as PostgreSQL writes them.
-- Anything that is not an array literal gives an empty array.
+- A string that does not begin like an array literal gives an empty array. One that does but is cut off,
+  malformed or nested deeper than 512 levels throws `InvalidParamException`.
 
 ```php
 Arr::fromPostgresArray('{NULL,1.10,007,t}');  // ['NULL', 1.1, '007', 't']

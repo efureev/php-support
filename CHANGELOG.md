@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 - `Storage::merge` merges nested maps key by key, as its description always said, instead of replacing them: merging `['db' => ['host' => 'b']]` no longer drops `db.port`. An empty array therefore no longer clears a map, use `set` for that. A nested list is still replaced, and still replaces a map, as a whole
 - `Arr::set` and `Arr::remove`, and `Storage` with them, go into a nested `ArrayAccess` object like `Arr::get` does. `Arr::set` used to replace the object with an array
 - `Arr::fromPostgresArray` treats an apostrophe as a part of the text. PostgreSQL quotes with `"` only, and `{it's,ok}` used to be read as an empty array
+- `Arr::fromPostgresArray` and `fromPostgresArrayWithBraces` throw `InvalidParamException` on a literal that is cut off, malformed or nested deeper than 512 levels. `{1,2` used to give `[1]`, without the last element, and `{1}{2}` inside of an array lost the first one
 - `Arr::fromPostgresArray` returns negative integers as `int` rather than `float`, and keeps as strings the integers an `int` cannot hold unchanged: `99999999999999999999` used to become `PHP_INT_MAX`, and `007` became `7`
 - `Arr::keyBy` and `ArrayCollection::keyBy` always read a string as a field name. A field called `date` or `key` used to call the function of that name
 - A field name given to `sum`, `avg`, `min`, `max`, `median`, `sortBy`, `groupBy`, `countBy` and `unique` works on objects too. It used to read as `null`, which made `sum('price')` a silent `0`
@@ -87,6 +88,8 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 - Fix `Arr::toPostgresArray` failing on enums, and `Arr::fromPostgresArrayWithBraces` ignoring custom braces of nested arrays
 - Fix `ConditionalHandler` raising a `TypeError` when the condition returns anything but a boolean
 - Fix `Arr::fromPostgresArray` reading an array with explicit bounds, `[0:1]={10,20}`, as an empty one
+- Fix `Arr::fromPostgresArray` taking twice as long for every `{` that is not closed, so that a string of 40 braces could keep a process busy for hours
+- Fix `Arr::fromPostgresArray` reading a nested array with a space after it, `{{1} ,{2}}`, as the text `Array`
 - Fix `Arr::fromPostgresPoint` rejecting `Infinity` and `NaN`, which `Arr::toPostgresPoint` writes
 - Fix `Str::contains` missing a Greek word that ends with a sigma when the case is ignored
 - Fix `Str::truncate` changing a text that fits when it is not valid UTF-8

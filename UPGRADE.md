@@ -49,6 +49,7 @@ $storage->merge(['db' => ['host' => 'b']])->get('db.port');  // 6.1: null   next
 | `ArrayCollection::flip()` with an array for an element                             | `InvalidParamException`; it used to skip it           |
 | `Str::ulid()` with a negative timestamp or a too big one                           | `InvalidParamException`                               |
 | `Bit` with a binary string that is wider than an integer or ends with a line break | `InvalidParamException`                               |
+| `Arr::fromPostgresArray('{1,2')`, a literal that is cut off or malformed           | `InvalidParamException`; it used to lose elements     |
 | a wrong type for a property without a value, in a class with `UseStorage`          | `TypeError`; the value used to go to the storage      |
 
 ### Arrays and `Storage`
