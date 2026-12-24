@@ -1223,13 +1223,9 @@ class Arr
             return Func::dataGet($item, $name);
         }
 
-        if (static::accessible($item) && static::exists($item, $name)) {
-            return $item[$name];
-        }
-
-        // without a dot dataGet() looks for the same property itself
-        return is_object($item) && str_contains((string)$name, '.') && Func::isReadable($item, (string)$name)
-            ? $item->{$name}
+        // dataGet() would take `*` for every element, and give an integer key to an ArrayAccess as a string
+        return static::accessible($item) && static::exists($item, $name)
+            ? $item[$name]
             : Func::dataGet($item, $name);
     }
 

@@ -328,8 +328,10 @@ class Str
 
         $ret        = mb_substr($str, 0, $length);
         $last_space = mb_strrpos($ret, ' ');
+        $whole      = mb_substr($str, $length, 1) === ' ' && !str_ends_with($ret, ' ');
 
-        if ($last_space !== false) {
+        // the last word is whole when a space follows it
+        if ($last_space !== false && !$whole) {
             $ret = mb_substr($ret, 0, $last_space);
         }
 

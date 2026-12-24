@@ -165,7 +165,7 @@ Str::limit(string $str, int $length = 100, string $append = '...'): string
 ```
 
 Both leave a text that fits alone. `limit` cuts at exactly `$length` characters. `truncate` then
-goes back to the last space, so it does not leave a part of a word; a single long word is still cut.
+goes back to the end of the last word that fits; a single long word is still cut.
 
 ```php
 Str::limit('The quick brown fox', 12);     // 'The quick br...'
@@ -173,9 +173,8 @@ Str::truncate('The quick brown fox', 12);  // 'The quick...'
 Str::truncate('Supercalifragilistic', 5);  // 'Super...'
 ```
 
-`$append` is not counted, so the result can be longer than `$length`. `truncate` also drops a last
-word that would fit exactly: with a length of `9` the example gives `The...`. A length below 1
-throws `InvalidParamException`.
+`$append` is not counted, so the result can be longer than `$length`. `truncate` throws
+`InvalidParamException` if the length is below 1.
 
 ### mask, replaceStrTo
 
