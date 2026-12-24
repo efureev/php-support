@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 ### Added
 
 - Support PHP 8.6 and test on it: the whole suite, PHPStan included, runs on 8.5 and 8.6
+- Add a Docker environment for development: `make test` checks both PHP versions side by side with nothing but Docker on the host
 - Add `RecursionException`, a kind of `InvalidValueException`, for a value that contains itself
 
 ### Changed

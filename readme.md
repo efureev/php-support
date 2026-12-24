@@ -538,10 +538,10 @@ a long-running worker if you convert unbounded user input.
 Bug reports and pull requests are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ```bash
-composer test         # PHPStan + PHPUnit
-composer test-cover   # with coverage
-composer phpcs        # coding standard
-composer cs-fix       # fix what can be fixed automatically
+make build      # Docker images with PHP 8.5 and 8.6
+make test       # PHPStan + PHPUnit on both versions
+make lint       # coding standard
+make coverage   # coverage report
 ```
 
 ## License

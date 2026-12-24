@@ -1,0 +1,56 @@
+# One service per supported PHP version. The sources are mounted, the dependencies come from the
+# image, so the versions never share a vendor/ directory and can run side by side.
+name: php-support
+
+x-php: &php
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  # nothing here talks to the outside world: dependencies are installed while the image is built
+  network_mode: none
+  volumes:
+    - .:/app
+    - /app/vendor
+  tmpfs:
+    - /app/.phpunit.cache:mode=1777
+    - /app/storage:mode=1777
+
+services:
+  php85:
+    <<: *php
+    image: php-support:8.5-${DEPS:-stable}
+    build:
+      context: .
+      args:
+        PHP_VERSION: "8.5"
+        COMPOSER_FLAGS: ${COMPOSER_FLAGS:-}
+
+  php86:
+    <<: *php
+    image: php-support:8.6-${DEPS:-stable}
+    build:
+      context: .
+      args:
+        PHP_VERSION: "8.6"
+        COMPOSER_FLAGS: ${COMPOSER_FLAGS:-}
+
+  # the same suite without ext-intl, where URLify falls back to its bundled maps
+  php85-no-intl:
+    <<: *php
+    image: php-support:8.5-no-intl
+    build:
+      context: .
+      args:
+        PHP_VERSION: "8.5"
+        WITH_INTL: "0"
+
+  # writes the report to clover.xml and storage/coverage/ of the working copy
+  coverage:
+    <<: *php
+    image: php-support:8.5-coverage
+    profiles: [coverage]
+    tmpfs:
+      - /app/.phpunit.cache:mode=1777
+    build:
+      context: .
+      target: coverage
+      args:
+        PHP_VERSION: "8.5"

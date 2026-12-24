@@ -4,16 +4,27 @@ Thanks for taking the time to contribute.
 
 ## Getting started
 
+The package supports PHP 8.5 and 8.6, and a change has to work on both. With Docker and make there
+is nothing else to install:
+
 ```bash
-composer install
-composer test          # phpstan + phpunit
+make build    # once, and again after changing composer.json
+make test     # PHPStan and PHPUnit on both versions, and PHPUnit without ext-intl
 ```
+
+`make help` lists the rest: a single version, the oldest allowed dependencies, coverage, a shell.
 
 ## Before opening a pull request
 
-The pipeline runs these three, and so should you:
+```bash
+make check         # everything below, on every supported PHP version
+make test-lowest   # the same with the oldest allowed dependencies
+```
+
+Without Docker, on whichever PHP you have:
 
 ```bash
+composer install
 composer phpstan          # static analysis of src/, level 7
 composer phpstan-tests    # static analysis of tests/
 composer phpunit          # test suite
