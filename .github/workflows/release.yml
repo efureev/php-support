@@ -21,3 +21,5 @@ jobs:
           name: ${{ github.ref_name }}
           draft: false
           prerelease: false
+          # a release of an old line must not become the latest one
+          make_latest: false
