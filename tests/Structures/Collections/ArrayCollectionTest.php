@@ -1920,4 +1920,115 @@ final class ArrayCollectionTest extends TestCase
     {
         return $row['a'];
     }
+
+    #[Test]
+    public function sortTakesFlags(): void
+    {
+        self::assertSame([2 => 1, 0 => 10, 1 => 9], new ArrayCollection([10, 9, 1])->sort(SORT_STRING)->all());
+    }
+
+    #[Test]
+    public function sortByTellsWhichDirectionIsUnknown(): void
+    {
+        $collection = new ArrayCollection([['a' => 1], ['a' => 2]]);
+
+        foreach (["'upwards'" => 'upwards', 'array' => []] as $name => $direction) {
+            try {
+                $collection->sortBy([['a', $direction]]);
+                self::fail('The direction is unknown');
+            } catch (InvalidParamException $e) {
+                self::assertSame("Unknown sort direction: $name", $e->getMessage());
+            }
+        }
+    }
+
+    #[Test]
+    public function sortByKeepsTheOrderOfEqualElements(): void
+    {
+        $rows = array_map(
+            static fn(int $id) => [
+                'id'    => $id,
+                'group' => $id % 2,
+            ],
+            range(1, 60)
+        );
+
+        $expected = [
+            ...range(2, 60, 2),
+            ...range(1, 59, 2),
+        ];
+
+        $sorted = new ArrayCollection($rows)->sortBy([['group', 'asc']]);
+        self::assertSame($expected, array_column($sorted->all(), 'id'));
+
+        // a comparator that only tells whether the first one is greater
+        $sorted = new ArrayCollection($rows)->sortBy([static fn($a, $b) => $a['group'] > $b['group']]);
+        self::assertSame($expected, array_column($sorted->all(), 'id'));
+    }
+
+    #[Test]
+    public function randomDoesNotKeepKeysByDefault(): void
+    {
+        self::assertSame([5], new ArrayCollection(['a' => 5])->random(1)->all());
+        self::assertSame(['a' => 5], new ArrayCollection(['a' => 5])->random(1, true)->all());
+    }
+
+    #[Test]
+    public function theStringFormNamesTheObject(): void
+    {
+        $collection = new ArrayCollection([1]);
+
+        self::assertSame(ArrayCollection::class . '@' . spl_object_id($collection), (string)$collection);
+    }
+
+    #[Test]
+    public function maxAndMinOfOneEnum(): void
+    {
+        self::assertSame(LevelEnum::Low, new ArrayCollection([LevelEnum::Low])->max());
+        self::assertSame(LevelEnum::Low, new ArrayCollection([LevelEnum::Low])->min());
+    }
+
+    #[Test]
+    public function sumCountsWhatIsNotANumberAsZero(): void
+    {
+        self::assertSame(7, new ArrayCollection([5, 'abc', null, '2'])->sum());
+    }
+
+    #[Test]
+    public function uniqueComparesTheGivenFieldOnly(): void
+    {
+        $rows = [
+            [
+                'id'   => 1,
+                'type' => 'a',
+            ],
+            [
+                'id'   => 2,
+                'type' => 'a',
+            ],
+        ];
+
+        self::assertSame([$rows[0]], new ArrayCollection($rows)->unique('type')->all());
+        self::assertSame($rows, new ArrayCollection($rows)->unique()->all());
+    }
+
+    #[Test]
+    public function zipGoesByTheOrderAndNotByTheKeys(): void
+    {
+        $zipped = new ArrayCollection(['p' => 1, 'q' => 2])->zip(['x' => 'a', 'y' => 'b']);
+
+        self::assertSame([[1, 'a'], [2, 'b']], $zipped->map(static fn($row) => $row->all())->all());
+    }
+
+    #[Test]
+    public function takeZeroIsEmpty(): void
+    {
+        self::assertSame([], new ArrayCollection([1, 2])->take(0)->all());
+    }
+
+    #[Test]
+    public function toJsonDoesNotEscapeSlashesAndLetters(): void
+    {
+        self::assertSame('["a/я"]', new ArrayCollection(['a/я'])->toJson());
+    }
 }

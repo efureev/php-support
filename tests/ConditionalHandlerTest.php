@@ -146,4 +146,10 @@ final class ConditionalHandlerTest extends TestCase
         self::assertNull($handler->handleIf(static fn() => null)->resolve());
         self::assertNull($handler->handleIf(static fn() => 0)->resolve());
     }
+
+    #[Test]
+    public function withoutAConditionTheHandlerIsCalled(): void
+    {
+        self::assertSame(1, new ConditionalHandler(static fn() => 1)->resolve());
+    }
 }

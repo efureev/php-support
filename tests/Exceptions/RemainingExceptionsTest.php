@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 namespace Php\Support\Tests\Exceptions;
 
+use Php\Support\Exceptions\Exception;
+use Php\Support\Exceptions\InvalidArgumentException;
 use Php\Support\Exceptions\InvalidCallException;
 use Php\Support\Exceptions\InvalidConfigException;
 use Php\Support\Exceptions\InvalidValueException;
 use Php\Support\Exceptions\MethodNotAllowedException;
 use Php\Support\Exceptions\MissingMethodException;
+use Php\Support\Exceptions\MissingPropertyException;
+use Php\Support\Exceptions\UnknownMethodException;
+use Php\Support\Exceptions\UnknownPropertyException;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -79,5 +84,19 @@ final class RemainingExceptionsTest extends TestCase
         $this->expectExceptionMessage('Missing method: Acme::run');
 
         MissingMethodException::throw('Acme::run');
+    }
+
+    #[Test]
+    public function aMessageOfOnesOwnWinsAndTheCodeIsZero(): void
+    {
+        self::assertSame('own', new MissingPropertyException('a', 'own')->getMessage());
+        self::assertSame('own', new UnknownPropertyException('a', 'own')->getMessage());
+        self::assertSame('own', new UnknownMethodException('a', 'own')->getMessage());
+
+        self::assertSame(0, new Exception()->getCode());
+        self::assertSame(0, new InvalidArgumentException()->getCode());
+
+        self::assertSame('Exception', new Exception()->getName());
+        self::assertSame('Unknown method', new UnknownMethodException('a')->getName());
     }
 }

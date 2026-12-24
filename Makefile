@@ -62,6 +62,11 @@ coverage: mountpoints ## Coverage report in storage/coverage/html
 	docker compose --profile coverage build coverage
 	$(RUN) coverage
 
+.PHONY: mutation
+mutation: mountpoints ## Mutation testing of src/, report in storage/mutation; FILTER=src/Helpers/Str.php for one file
+	docker compose --profile coverage build coverage
+	$(RUN) coverage composer mutation $(if $(FILTER),-- --filter=$(FILTER) --min-msi=0 --show-mutations=max)
+
 .PHONY: check
 check: lint test ## Lint and tests. CI also runs test-lowest and checks the changelog
 

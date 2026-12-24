@@ -127,6 +127,37 @@ jobs:
           path: ./clover.xml
           retention-days: 14
 
+  # changes src/ in small ways and checks that the tests notice, see infection.json5
+  mutation:
+    name: Mutation testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, ctype, json, intl
+          coverage: pcov
+
+      - name: Install Composer dependencies
+        run: composer update --prefer-dist --no-interaction --no-progress
+
+      # without the annotations: they would name old findings in every pull request
+      - name: Infection
+        run: composer mutation -- --logger-github=false
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: ./storage/mutation
+          retention-days: 14
+
   # the images contributors run the suite in: without this nothing would notice them breaking
   docker:
     name: Docker, PHP ${{ matrix.php }}

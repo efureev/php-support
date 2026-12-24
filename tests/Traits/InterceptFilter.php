@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Php\Support\Tests\Traits;
 
 /**
- * Class InterceptFilter
+ * Keeps what is written to a stream, and does not let it through: a test must not print anything
  */
 class InterceptFilter extends \php_user_filter
 {
@@ -25,9 +25,8 @@ class InterceptFilter extends \php_user_filter
             self::$cache = $bucket->data;
 
             $consumed += $bucket->datalen;
-            stream_bucket_append($out, $bucket);
         }
 
-        return PSFS_PASS_ON;
+        return PSFS_FEED_ME;
     }
 }

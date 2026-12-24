@@ -133,4 +133,18 @@ final class WithEnhancesTest extends TestCase
     {
         self::assertContains(IntEnum::random(), IntEnum::cases());
     }
+
+    #[Test]
+    public function randomGivesEveryCase(): void
+    {
+        $seen = [];
+
+        for ($i = 0; $i < 300; $i++) {
+            $seen[IntEnum::random()->value] = true;
+        }
+
+        ksort($seen);
+
+        self::assertSame([1, 2, 3], array_keys($seen));
+    }
 }

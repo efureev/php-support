@@ -16,26 +16,30 @@ final class ConsolePrintTest extends TestCase
     {
         stream_filter_register('intercept', InterceptFilter::class);
 
-        stream_filter_append(STDOUT, 'intercept');
+        $filter = stream_filter_append(STDOUT, 'intercept');
 
-        $str1 = 'Test message';
-        $this->cls()->print($str1);
-        $this->assertEquals($str1 . PHP_EOL, InterceptFilter::$cache);
+        try {
+            $str1 = 'Test message';
+            $this->cls()->print($str1);
+            $this->assertEquals($str1 . PHP_EOL, InterceptFilter::$cache);
 
-        $this->cls()->print($str1, false);
-        $this->assertEquals($str1, InterceptFilter::$cache);
+            $this->cls()->print($str1, false);
+            $this->assertEquals($str1, InterceptFilter::$cache);
 
-        $array = [
-            'key'   => 'value',
-            'int'   => 323,
-            'float' => 3.12,
-        ];
+            $array = [
+                'key'   => 'value',
+                'int'   => 323,
+                'float' => 3.12,
+            ];
 
-        $this->cls()->print($array, false);
-        $this->assertEquals(print_r($array, true), InterceptFilter::$cache);
+            $this->cls()->print($array, false);
+            $this->assertEquals(print_r($array, true), InterceptFilter::$cache);
 
-        $this->cls()->print($array);
-        $this->assertEquals(print_r($array, true) . PHP_EOL, InterceptFilter::$cache);
+            $this->cls()->print($array);
+            $this->assertEquals(print_r($array, true) . PHP_EOL, InterceptFilter::$cache);
+        } finally {
+            stream_filter_remove($filter);
+        }
     }
 
     /*

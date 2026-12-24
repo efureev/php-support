@@ -99,4 +99,12 @@ final class GeoPointTest extends TestCase
     {
         self::assertNull(GeoPoint::fromJson('{"longitude":"a","latitude":"b"}'));
     }
+
+    #[Test]
+    public function fromJsonNeedsBothCoordinates(): void
+    {
+        self::assertNull(GeoPoint::fromJson('{"longitude":1}'));
+        self::assertNull(GeoPoint::fromJson('{"longitude":"x","latitude":1}'));
+        self::assertNull(GeoPoint::fromJson('5'));
+    }
 }

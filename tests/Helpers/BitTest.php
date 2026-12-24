@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Php\Support\Tests\Helpers;
 
+use Php\Support\Exceptions\InvalidParamException;
 use Php\Support\Helpers\Bit;
 use PHPUnit\Framework\TestCase;
 
@@ -211,5 +212,17 @@ final class BitTest extends TestCase
     {
         self::assertSame([PHP_INT_MIN], Bit::flags(PHP_INT_MIN));
         self::assertSame(-1, Bit::grant(Bit::flags(-1)));
+    }
+
+    public function testABinaryStringHasNothingElseInIt(): void
+    {
+        $this->expectException(InvalidParamException::class);
+
+        Bit::addFlag('2101', 1);
+    }
+
+    public function testDecBinPadAcceptsNoLength(): void
+    {
+        self::assertSame('101', Bit::decBinPad(5, 0));
     }
 }

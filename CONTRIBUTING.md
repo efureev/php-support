@@ -39,6 +39,22 @@ and risky tests. A change that introduces any of those will not pass CI.
 Deprecations raised by dependencies rather than by this package are excluded, so
 if you see one from `vendor/`, it is not yours to fix.
 
+## Mutation testing
+
+```bash
+make mutation                              # the whole of src/, a minute or two
+make mutation FILTER=src/Helpers/Str.php   # one file, and every change that went unnoticed
+```
+
+Infection changes `src/` in small ways, one at a time, and runs the tests: at least one of them has to
+fail. The report is in `storage/mutation/infection.html`. CI fails when the tests notice less than the
+share set by `minMsi` in `infection.json5`.
+
+When a change goes unnoticed, look at what it breaks for a user, and write a test for that. When it
+breaks nothing, leave it: a test that only repeats the code is of no use. `minMsi` may grow, not shrink.
+
+Without Docker it is `composer mutation`, and needs the pcov or Xdebug extension.
+
 ## Expectations for a change
 
 - **Every bug fix comes with a test that fails without it.** Several defects in this package
