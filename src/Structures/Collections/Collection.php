@@ -97,11 +97,11 @@ interface Collection extends ReadableCollection, ArrayAccess
     public function random(callable|int|null $number = null, bool $preserveKeys = false): mixed;
 
     /**
-     * Group an associative array by a field or using a callback.
+     * Group an associative array by a field or using a callback. An array of strings always lists fields.
      *
-     * @param (callable(TValue, TKey): mixed)|string[]|string $groupBy
+     * @param (callable(TValue, TKey): mixed)|array<string|string[]>|string $groupBy
      * @param bool $preserveKeys
-     * @phpstan-param (callable(TValue, TKey): mixed)|string[]|string $groupBy
+     * @phpstan-param (callable(TValue, TKey): mixed)|array<string|string[]>|string $groupBy
      */
     public function groupBy(callable|array|string $groupBy, bool $preserveKeys = false): static;
 }

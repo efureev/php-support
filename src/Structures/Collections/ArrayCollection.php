@@ -738,8 +738,10 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      * A callback on its own returns the value to sort by. In a list a callback compares two elements,
      * and a field or a callback may have a direction: `['name', ['price', 'desc']]`. That is a boolean
      * (true for ascending), `asc` or `desc`, `SORT_ASC` or `SORT_DESC`, or a case of the `SortDirection`
-     * enum of PHP 8.6. A pair of strings is always a field and a direction, so a static method goes in as
-     * `Foo::compare(...)`.
+     * enum of PHP 8.6.
+     *
+     * An array of strings is never called: it lists fields or, inside of a list, is a field with a direction
+     * or a path. A static method goes in as `Foo::compare(...)`.
      *
      * @param SortComparisons|(callable(T, TKey): mixed)|string $callback
      * @param int $options Flags of {@see asort()}; several fields are always compared with `<=>`.
@@ -750,12 +752,12 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     public function sortBy(array|string|callable $callback, int $options = SORT_REGULAR, bool $descending = false)
     {
-        if (is_array($callback) && !is_callable($callback)) {
+        if (is_array($callback) && !self::isCallback($callback)) {
             if ($descending) {
                 $callback = array_map(static fn($comparison) => self::parseComparison($comparison, false), $callback);
             }
 
-            /** @var SortComparisons $callback a callable array is ruled out above */
+            /** @var SortComparisons $callback a callback is ruled out above */
             return $this->sortByMany($callback);
         }
 
@@ -809,8 +811,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
             ];
         }
 
-        // never a pair of strings: a field and a direction from a request would choose a method to run
-        if (is_object($comparison[0]) && is_callable($comparison)) {
+        if (self::isCallback($comparison)) {
             return [
                 $comparison,
                 $default,
@@ -842,7 +843,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
                     $left  = $ascending ? $a : $b;
                     $right = $ascending ? $b : $a;
 
-                    $result = !is_string($prop) && is_callable($prop)
+                    $result = self::isCallback($prop)
                         ? self::compareWith($prop, $left, $right)
                         : Arr::sortable(Arr::field($left, $prop)) <=> Arr::sortable(Arr::field($right, $prop));
 
@@ -913,6 +914,17 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
         return $this->createFrom($items);
     }
 
+    /**
+     * Whether an argument that may also name fields is a callback. `['Foo', 'bar']` is not, although PHP can
+     * call it: names of fields often come from a request, and must not choose a method to run.
+     *
+     * @phpstan-assert-if-true callable $value
+     */
+    private static function isCallback(mixed $value): bool
+    {
+        return is_object(is_array($value) ? $value[0] ?? null : $value) && is_callable($value);
+    }
+
     protected function useAsCallable(mixed $value): bool
     {
         return !is_string($value) && is_callable($value);
@@ -930,7 +942,10 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * Group an associative array by a field or using a callback.
      *
-     * @param (callable(T, TKey): mixed)|string[]|string $groupBy
+     * An array of strings is never called: it lists the fields to group by, one level for each. A static
+     * method goes in as `Foo::bar(...)`.
+     *
+     * @param (callable(T, TKey): mixed)|array<string|string[]>|string $groupBy
      * @param bool $preserveKeys
      * @phpstan-return static<array-key, static<array-key, T>>
      * @return static<int|string, static<int|string, T>>
@@ -938,10 +953,16 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     #[\Override]
     public function groupBy(callable|array|string $groupBy, bool $preserveKeys = false): static
     {
-        if (is_array($groupBy) && !$this->useAsCallable($groupBy)) {
-            /** @var string[] $nextGroups a callable array is ruled out above */
+        if (is_array($groupBy) && !self::isCallback($groupBy)) {
+            /** @var array<string|string[]> $nextGroups a callback is ruled out above */
             $nextGroups = $groupBy;
             $groupBy    = array_shift($nextGroups);
+        }
+
+        if (is_array($groupBy) && !self::isCallback($groupBy)) {
+            /** @var string[] $path an array inside of the list */
+            $path    = $groupBy;
+            $groupBy = static fn($item) => Arr::field($item, $path);
         }
 
         $groupBy = $this->valueRetriever($groupBy);

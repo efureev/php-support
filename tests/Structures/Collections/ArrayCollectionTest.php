@@ -6,6 +6,7 @@ namespace Php\Support\Tests\Structures\Collections;
 
 use Php\Support\Exceptions\InvalidParamException;
 use Php\Support\Exceptions\MissingPropertyException;
+use Php\Support\Helpers\Json;
 use Php\Support\Interfaces\Arrayable;
 use Php\Support\Structures\Collections\ArrayCollection;
 use Php\Support\Structures\Collections\HashCollection;
@@ -1828,5 +1829,95 @@ final class ArrayCollectionTest extends TestCase
             self::assertSame([LevelEnum::Low, 1], $collection->min($tuple));
             self::assertSame([LevelEnum::High, 1], $collection->max($tuple));
         }
+    }
+
+    #[Test]
+    public function sortByReadsAnArrayOfStringsAsFields(): void
+    {
+        // the names of a class and of its method: PHP considers such an array callable
+        $class  = self::class;
+        $method = 'failWhenCalled';
+        $rows   = new ArrayCollection(
+            [
+                'x' => [
+                    $class  => 2,
+                    $method => 1,
+                ],
+                'y' => [
+                    $class  => 1,
+                    $method => 2,
+                ],
+                'z' => [
+                    $class  => 1,
+                    $method => 1,
+                ],
+            ]
+        );
+        $nested = new ArrayCollection(['x' => [$class => [$method => 2]], 'y' => [$class => [$method => 1]]]);
+
+        self::assertSame(['z', 'y', 'x'], array_keys($rows->sortBy([$class, $method])->all()));
+        self::assertSame(['x', 'y', 'z'], array_keys($rows->sortBy([$class, $method], descending: true)->all()));
+
+        // inside of a list it is a path
+        self::assertSame(['y', 'x'], array_keys($nested->sortBy([[[$class, $method], 'asc']])->all()));
+        self::assertSame(['x', 'y'], array_keys($nested->sortBy([[[$class, $method], 'desc']])->all()));
+    }
+
+    #[Test]
+    public function groupByReadsAnArrayOfStringsAsFields(): void
+    {
+        $class  = self::class;
+        $method = 'failWhenCalled';
+        $first  = [
+            'type'  => 't',
+            $class  => 'a',
+            $method => 'b',
+        ];
+        $second = [
+            'type'  => 't',
+            $class  => 'a',
+            $method => 'c',
+        ];
+        $nested = [$class => [$method => 'k']];
+        $rows   = new ArrayCollection([$first, $second]);
+        $plain  = static fn(ArrayCollection $groups): mixed => Json::decode($groups->toJson());
+
+        self::assertSame(['a' => ['b' => [$first], 'c' => [$second]]], $plain($rows->groupBy([$class, $method])));
+        // the rest of a longer list is such an array too
+        self::assertSame(
+            [
+                't' => [
+                    'a' => [
+                        'b' => [$first],
+                        'c' => [$second],
+                    ],
+                ],
+            ],
+            $plain($rows->groupBy(['type', $class, $method]))
+        );
+        // and so may be an item of the list
+        self::assertSame(
+            ['k' => [$nested]],
+            $plain((new ArrayCollection([$nested]))->groupBy([[$class, $method]]))
+        );
+    }
+
+    #[Test]
+    public function aMethodOfAnObjectIsStillACallback(): void
+    {
+        $rows = new ArrayCollection([['a' => 2], ['a' => 1]]);
+
+        self::assertSame([1, 2], $rows->sortBy([$this, 'fieldA'])->pluck('a')->all());
+        self::assertSame([1, 2], $rows->sortBy(self::fieldA(...))->pluck('a')->all());
+        self::assertSame([2, 1], array_keys($rows->groupBy([$this, 'fieldA'])->all()));
+        self::assertSame([2, 1], array_keys($rows->groupBy(self::fieldA(...))->all()));
+    }
+
+    /**
+     * @param array{a: int} $row
+     */
+    public static function fieldA(array $row): int
+    {
+        return $row['a'];
     }
 }
