@@ -41,8 +41,9 @@ class B64
     /**
      * Encodes the supplied data to the URL-safe alphabet of RFC 4648 §5.
      *
-     * `+` becomes `-`, `/` becomes `_`, and the padding is stripped. Output is interoperable with
-     * JavaScript, Python's `urlsafe_b64decode` and Go's `base64.RawURLEncoding`.
+     * `+` becomes `-`, `/` becomes `_`, and the padding is stripped: the form JWT uses and Go calls
+     * `base64.RawURLEncoding`. Decoders that want the padding need it put back, `atob()` in a browser
+     * needs `-` and `_` replaced as well.
      */
     public static function encodeSafe(string $data): string
     {
@@ -65,17 +66,8 @@ class B64
         // '~' was this package's own non-standard stand-in for the padding character
         $data = \strtr($data, '-_~', '+/=');
 
-        $remainder = \strlen($data) % 4;
-
-        if ($remainder !== 0) {
-            if ($remainder === 1) {
-                return null;
-            }
-
-            $data .= \str_repeat('=', 4 - $remainder);
-        }
-
-        return self::decode($data, $strict);
+        // base64_decode() does without the padding, but not with a part of it
+        return self::decode(\rtrim($data, "= \n\r\t"), $strict);
     }
 
     /**

@@ -101,4 +101,36 @@ final class ReadOnlyPropertiesTest extends TestCase
         /** @phpstan-ignore-next-line */
         $subject->name;
     }
+
+    #[Test]
+    public function readsAPropertyPrivateToTheParentThatUsesTheTrait(): void
+    {
+        $subject = new class extends ReadOnlyParentFixture {
+            private string $hidden = 'child';
+
+            public function hidden(): string
+            {
+                return $this->hidden;
+            }
+        };
+
+        self::assertSame('parent', self::read($subject, 'title'));
+        self::assertTrue(self::has($subject, 'title'));
+        self::assertFalse(self::has($subject, 'hidden'));
+
+        // the trait lives in the parent, where a private property of the child is out of reach
+        $this->expectException(MissingPropertyException::class);
+
+        self::assertNull(self::read($subject, 'hidden'));
+    }
+
+    private static function read(object $subject, string $name): mixed
+    {
+        return $subject->{$name};
+    }
+
+    private static function has(object $subject, string $name): bool
+    {
+        return isset($subject->{$name});
+    }
 }

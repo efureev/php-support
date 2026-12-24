@@ -206,4 +206,10 @@ final class BitTest extends TestCase
         $this->expectException(\LogicException::class);
         Bit::addFlag("101\n", 0);
     }
+
+    public function testFlagsIncludeTheHighestBit(): void
+    {
+        self::assertSame([PHP_INT_MIN], Bit::flags(PHP_INT_MIN));
+        self::assertSame(-1, Bit::grant(Bit::flags(-1)));
+    }
 }

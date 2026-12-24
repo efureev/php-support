@@ -26,7 +26,11 @@ use Traversable;
  */
 class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializable, Arrayable
 {
-    /** @var array<TKey, TValue> */
+    /**
+     * Takes the name for itself: `$storage->data` is the whole array, not the value stored under `data`.
+     *
+     * @var array<TKey, TValue>
+     */
     public private(set) array $data = [];
 
     /**
@@ -34,7 +38,7 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
      */
     public function __construct(array $init = [])
     {
-        $this->data = $init;
+        $this->data = Arr::withoutReferences($init);
     }
 
     /**
@@ -110,7 +114,7 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
      * Merge the given data in, recursively. Existing keys are overwritten.
      *
      * Nested maps are merged key by key, so an empty array changes nothing in a map. A nested list is
-     * replaced, and replaces what was there, as a whole.
+     * replaced, and replaces what was there, as a whole. So is a nested object, another storage included.
      * Values under integer keys that are already taken at the top level are appended.
      *
      * @param array<array-key, mixed>|self<array-key, mixed> $data
@@ -141,6 +145,8 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
         ) {
             return $value;
         }
+
+        $current = Arr::withoutReferences($current);
 
         foreach ($value as $key => $item) {
             $current[$key] = self::mergeValue($current[$key] ?? null, $item);
@@ -205,13 +211,13 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
     #[\Override]
     public function offsetExists(mixed $offset): bool
     {
-        return $this->exist((string)$offset);
+        return $this->exist((string)Arr::toKey($offset), self::separatorFor($offset));
     }
 
     #[\Override]
     public function offsetGet(mixed $offset): mixed
     {
-        return $this->get((string)$offset);
+        return $this->get((string)Arr::toKey($offset), null, self::separatorFor($offset));
     }
 
     #[\Override]
@@ -223,13 +229,23 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
             return;
         }
 
-        $this->set((string)$offset, $value);
+        $this->set((string)Arr::toKey($offset), $value, self::separatorFor($offset));
     }
 
     #[\Override]
     public function offsetUnset(mixed $offset): void
     {
-        $this->remove((string)$offset);
+        $this->remove((string)Arr::toKey($offset), self::separatorFor($offset));
+    }
+
+    /**
+     * The dot of a fraction does not make a path of it.
+     *
+     * @return non-empty-string
+     */
+    private static function separatorFor(mixed $offset): string
+    {
+        return is_float($offset) ? "\0" : '.';
     }
 
     /**

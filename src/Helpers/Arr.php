@@ -8,9 +8,6 @@ use ArrayAccess;
 use ArrayObject;
 use BackedEnum;
 use Closure;
-use DateInterval;
-use DateTimeInterface;
-use DateTimeZone;
 use JsonSerializable;
 use Php\Support\Exceptions\InvalidArgumentException;
 use Php\Support\Exceptions\InvalidParamException;
@@ -18,8 +15,10 @@ use Php\Support\Exceptions\RecursionException;
 use Php\Support\Func;
 use Php\Support\Interfaces\Arrayable;
 use Php\Support\Interfaces\Jsonable;
+use Php\Support\Structures\Collections\HashCollection;
 use Php\Support\Structures\Collections\ReadableCollection;
 use Random\Randomizer;
+use SimpleXMLElement;
 use Stringable;
 use Traversable;
 use UnitEnum;
@@ -52,7 +51,9 @@ use function str_replace;
 class Arr
 {
     /**
-     * Collapse an array of arrays into a single array.
+     * Collapse an array of arrays, collections and other iterables into a single array.
+     *
+     * An element of any other type is skipped.
      *
      * @template TKey of array-key
      * @template T
@@ -64,13 +65,9 @@ class Arr
         $results = [];
 
         foreach ($array as $values) {
-            if ($values instanceof ReadableCollection) {
-                $values = $values->all();
-            } elseif (!is_array($values)) {
-                continue;
+            if (is_iterable($values)) {
+                $results[] = $values instanceof ReadableCollection ? $values->all() : self::toArray($values);
             }
-
-            $results[] = $values;
         }
 
         return array_merge([], ...$results);
@@ -138,10 +135,34 @@ class Arr
         }
 
         if ($items instanceof JsonSerializable) {
-            return (array)$items->jsonSerialize();
+            $data = $items->jsonSerialize();
+
+            return match (true) {
+                $data === $items => Func::publicProperties($items),
+                is_object($data) => self::toArray($data),
+                default => (array)$data,
+            };
         }
 
-        return (array)$items;
+        return is_object($items) ? self::fieldsOf($items) : (array)$items;
+    }
+
+    /**
+     * The public fields of an object as a cast to an array gives them: with those of a date, which are not
+     * declared, and with a closure wrapped. The cast also yields the other fields, under names that start
+     * with a null byte.
+     *
+     * @internal
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function fieldsOf(object $object): array
+    {
+        return array_filter(
+            (array)$object,
+            static fn(int|string $name) => !str_starts_with((string)$name, "\0"),
+            ARRAY_FILTER_USE_KEY
+        );
     }
 
     /**
@@ -154,6 +175,12 @@ class Arr
      */
     private static function traversableToArray(Traversable $items): array
     {
+        // it iterates over repeated tags under the same key; the cast collects them into a list. Of
+        // a selection of several elements, `$xml->item`, it takes the first one, as json_encode() does
+        if ($items instanceof SimpleXMLElement) {
+            return (array)$items;
+        }
+
         $result = [];
 
         foreach ($items as $key => $value) {
@@ -172,76 +199,19 @@ class Arr
     /**
      * Nested variable data to array
      *
-     * An enum becomes its value (a pure one its name), a date the same fields json_encode() writes.
-     * Nested values are walked by the method itself: an override is not called for them.
+     * An enum becomes its value (a pure one its name) unless it has an array or JSON form of its own,
+     * a date the same fields json_encode() writes. Nested values
+     * are walked by the method itself: an override is not called for them.
      *
      * @param mixed $items
      *
      * @return array|mixed|null
-     * @throws RecursionException when an object contains itself
+     * @throws RecursionException when an object or an array contains itself
+     * @throws InvalidParamException when an iterator yields a key an array cannot have
      */
     public static function dataToArray(mixed $items): mixed
     {
-        return self::convertData($items, []);
-    }
-
-    /**
-     * @param array<int, object> $path The objects being converted right now, by id. The objects and not
-     *                                 just the ids: PHP reuses the id of a freed object, and the
-     *                                 temporaries jsonSerialize() returns would pass for a cycle.
-     */
-    private static function convertData(mixed $items, array $path): mixed
-    {
-        if ($items instanceof UnitEnum && !$items instanceof JsonSerializable) {
-            return self::enumValue($items);
-        }
-
-        if (is_object($items)) {
-            $id = spl_object_id($items);
-
-            if (isset($path[$id])) {
-                throw new RecursionException('Recursion detected: ' . $items::class . ' contains itself');
-            }
-
-            $path[$id] = $items;
-
-            if ($items instanceof JsonSerializable) {
-                return self::convertData($items->jsonSerialize(), $path);
-            }
-
-            if ($items instanceof Jsonable) {
-                return Json::decode($items->toJson());
-            }
-
-            $items = match (true) {
-                $items instanceof Arrayable => $items->toArray(),
-                $items instanceof Traversable => self::traversableToArray($items),
-                // the fields of a date are synthesised: a cast sees them, get_object_vars() does not
-                $items instanceof DateTimeInterface,
-                $items instanceof DateTimeZone,
-                $items instanceof DateInterval => array_filter(
-                    (array)$items,
-                    // the cast also yields the private fields of a subclass, under names with a null byte
-                    static fn(int|string $name) => !str_starts_with((string)$name, "\0"),
-                    ARRAY_FILTER_USE_KEY
-                ),
-                default => get_object_vars($items),
-            };
-        }
-
-        if (!is_array($items)) {
-            return $items;
-        }
-
-        // A new array rather than a by-reference loop: when an element of the source is a reference -
-        // any `foreach ($rows as &$row)` leaves one behind - writing to it would change the caller's data
-        $result = [];
-
-        foreach ($items as $key => $value) {
-            $result[$key] = is_array($value) || is_object($value) ? self::convertData($value, $path) : $value;
-        }
-
-        return $result;
+        return (new DataConverter())->convert($items);
     }
 
     private static function enumValue(UnitEnum $enum): int|string
@@ -276,17 +246,58 @@ class Arr
     }
 
     /**
+     * A copy that is safe to write to: assigning to an element that is a reference, such as
+     * `foreach ($rows as &$row)` leaves behind, would change the array it has come from.
+     *
+     * @internal
+     *
+     * @template TKey of array-key
+     * @template T
+     * @param array<TKey, T> $items
+     *
+     * @return array<TKey, T>
+     */
+    public static function withoutReferences(array $items): array
+    {
+        $result = [];
+
+        foreach ($items as $key => $item) {
+            $result[$key] = $item;
+        }
+
+        return $result;
+    }
+
+    /**
+     * The value to order an element by: PHP considers any enum both greater and less than another one.
+     *
+     * @internal
+     */
+    public static function sortable(mixed $value): mixed
+    {
+        return match (true) {
+            $value instanceof UnitEnum => self::enumValue($value),
+            // `[$row['status'], $row['id']]` is the usual way to sort by two values
+            is_array($value) => array_map(self::sortable(...), $value),
+            default => $value,
+        };
+    }
+
+    /**
      * @template TKey of array-key
      * @template T
      * @param array<TKey, T> $res array to be merged to
-     * @param array<TKey, T> $b array to be merged from. You can specify additional
-     *                            arrays via third argument, fourth argument etc.
-     * @param bool $replaceArray Replace or Add values into Array, if key existed.
+     * @param array<TKey, T> $b array to be merged from
+     * @param bool $replaceArray What to do with an array under a string key both arrays have: take the one
+     *                           from $b, or merge the two in the same way. Values under integer keys
+     *                           that are taken are appended.
      *
      * @return array<TKey|int, T|array<mixed>> the merged array (the original arrays are not changed.)
      */
     public static function merge(array $res, array $b, bool $replaceArray = true): array
     {
+        $res = self::withoutReferences($res);
+
         foreach ($b as $key => $val) {
             if (is_int($key)) {
                 if (array_key_exists($key, $res)) {
@@ -352,12 +363,12 @@ class Arr
             return self::numberLiteral($value);
         }
 
-        if ($value instanceof UnitEnum) {
-            return self::toPostgresArrayElement(self::enumValue($value));
-        }
-
         if (is_array($value) || $value instanceof Arrayable || $value instanceof Traversable) {
             return self::toPostgresArrayLiteral(self::toIndexedArray(self::toArray($value)));
+        }
+
+        if ($value instanceof UnitEnum) {
+            return self::toPostgresArrayElement(self::enumValue($value));
         }
 
         return self::quotePostgresValue((string)$value);
@@ -459,8 +470,13 @@ class Arr
             return [];
         }
 
+        // PostgreSQL quotes with `"` only: an apostrophe is a part of the text, as in {it's}.
+        // Other braces belong to other notations, ['a','b'] for one, where it is a quote as well.
+        $quotes = $braceOpen === '{' ? '"' : '"\'';
+
         $return   = [];
         $string   = false;
+        $quote    = '';
         $hasValue = false;
         $len      = strlen($s);
         $v        = '';
@@ -474,7 +490,7 @@ class Arr
                     continue;
                 }
 
-                if ($ch === '"') {
+                if ($ch === $quote) {
                     $string = false;
                     continue;
                 }
@@ -504,9 +520,9 @@ class Arr
                 continue;
             }
 
-            // PostgreSQL quotes with `"` only: an apostrophe is a part of the text, as in {it's}
-            if ($ch === '"') {
+            if (str_contains($quotes, $ch)) {
                 $string   = true;
+                $quote    = $ch;
                 $hasValue = true;
                 continue;
             }
@@ -540,7 +556,17 @@ class Arr
      */
     public static function fromPostgresArray(?string $s, int $start = 0, ?int &$end = null): array
     {
-        return static::fromPostgresArrayWithBraces($s, $start, $end);
+        // PostgreSQL writes the bounds when they do not start from 1: [0:1]={10,20}
+        if ($s === null || $start !== 0 || !preg_match('/^(?:\[[-+]?\d+:[-+]?\d+\])+=(?=\{)/', $s, $bounds)) {
+            return static::fromPostgresArrayWithBraces($s, $start, $end);
+        }
+
+        $offset = strlen($bounds[0]);
+        $end    = null;
+        $result = static::fromPostgresArrayWithBraces(substr($s, $offset), 0, $end);
+        $end    = $end === null ? null : $end + $offset;
+
+        return $result;
     }
 
     /**
@@ -558,15 +584,22 @@ class Arr
             return null;
         }
 
-        $number = '[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?';
+        $number = '[-+]?\\d*\\.?\\d+(?:e[-+]?\\d+)?|[-+]?inf(?:inity)?|nan';
 
-        if (!preg_match('/^\\(\\s*(' . $number . ')\\s*,\\s*(' . $number . ')\\s*\\)$/', $value, $m)) {
+        if (!preg_match('/^\\(\\s*(' . $number . ')\\s*,\\s*(' . $number . ')\\s*\\)$/i', $value, $m)) {
             return null;
         }
 
+        $toFloat = static fn(string $literal): float => match (strtolower(ltrim($literal, '+'))) {
+            'inf', 'infinity' => INF,
+            '-inf', '-infinity' => -INF,
+            'nan' => NAN,
+            default => (float)$literal,
+        };
+
         return [
-            (float)$m[1],
-            (float)$m[2],
+            $toFloat($m[1]),
+            $toFloat($m[2]),
         ];
     }
 
@@ -682,8 +715,8 @@ class Arr
     /**
      * Set an array item to a given value using "dot" notation.
      *
-     * If no key is given to the method, the entire array will be replaced. Like get(), it goes into
-     * nested ArrayAccess objects; anything else in the way of the path is replaced by an array.
+     * Like get(), it prefers an exact top-level key to a path and goes into nested ArrayAccess objects;
+     * anything else in the way of the path is replaced by an array.
      *
      * @param array<array-key, mixed>|ArrayObject<array-key, mixed> $array
      * @param-out array<array-key, mixed>|ArrayObject<array-key, mixed> $array
@@ -698,6 +731,12 @@ class Arr
         mixed $value,
         string $separator = '.'
     ): array|ArrayObject {
+        if (static::exists($array, $key)) {
+            $array[$key] = $value;
+
+            return $array;
+        }
+
         $path = explode($separator, $key);
 
         if (is_array($array)) {
@@ -912,7 +951,57 @@ class Arr
      */
     public static function duplicates(array $array): array
     {
-        return array_unique(array_diff_assoc($array, array_unique($array)));
+        $items = self::comparable($array);
+
+        return array_intersect_key($array, array_unique(array_diff_assoc($items, array_unique($items))));
+    }
+
+    /**
+     * array_diff(), array_unique() and the like compare elements as strings. An enum or an object cannot
+     * become one, and an array becomes the same `Array` whatever it holds: they get marks instead.
+     * Objects are compared by identity, unless they have a string form.
+     *
+     * @internal
+     *
+     * @param array<array-key, mixed> $items
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function comparable(array $items): array
+    {
+        return array_map(
+            static fn($item) => is_string($item) || is_int($item) ? $item : self::comparisonMark($item),
+            $items
+        );
+    }
+
+    private static function comparisonMark(mixed $item, int $depth = 0): mixed
+    {
+        if (!is_array($item)) {
+            return match (true) {
+                $item instanceof UnitEnum => "\0" . $item::class . "\0" . $item->name,
+                is_object($item) && !$item instanceof Stringable => "\0" . $item::class . "\0" . spl_object_id($item),
+                // a cast raises a warning since PHP 8.5
+                is_float($item) && is_nan($item) => 'NAN',
+                default => $item,
+            };
+        }
+
+        if ($depth > 512) {
+            throw new RecursionException('Recursion detected: an array contains itself');
+        }
+
+        // `==` does not care about the order of keys either
+        ksort($item, SORT_STRING);
+
+        $marks = "\0[";
+
+        foreach ($item as $key => $value) {
+            $mark   = (string)self::comparisonMark($value, $depth + 1);
+            $marks .= strlen((string)$key) . ':' . $key . strlen($mark) . ':' . $mark;
+        }
+
+        return $marks;
     }
 
     /**
@@ -920,10 +1009,10 @@ class Arr
      *
      * @template TKey of array-key
      * @template T
-     * @param array<TKey> $keys
+     * @param array<TKey|float|bool|null|UnitEnum|Stringable> $keys
      * @param array<T> $values
      *
-     * @return array<TKey, T>
+     * @return array<array-key, T|null>
      */
     public static function fillKeysByValues(array $keys, array $values): array
     {
@@ -931,7 +1020,7 @@ class Arr
         $values = array_values($values);
 
         foreach (array_values($keys) as $index => $keyName) {
-            $result[$keyName] = $values[$index] ?? null;
+            $result[self::toKey($keyName)] = $values[$index] ?? null;
         }
 
         return $result;
@@ -1014,7 +1103,7 @@ class Arr
      * @template U
      * @param array<TKey, T> $elements
      * @param Closure $func
-     * @phpstan-param Closure(array<TKey, T>): U[] $func
+     * @phpstan-param Closure(T, TKey): U $func
      * @return array<TKey, U>
      */
     public static function map(array $elements, Closure $func): array
@@ -1073,17 +1162,41 @@ class Arr
         $results = [];
 
         foreach ($array as $item) {
-            $itemValue = $value === null ? $item : Func::dataGet($item, $value);
+            $itemValue = $value === null ? $item : self::field($item, $value);
 
             if ($key === null) {
                 $results[] = $itemValue;
                 continue;
             }
 
-            $results[self::toKey(Func::dataGet($item, $key))] = $itemValue;
+            $results[self::toKey(self::field($item, $key))] = $itemValue;
         }
 
         return $results;
+    }
+
+    /**
+     * Reads a field of a row by name: an exact key wins over the "dot" path, as in {@see self::get()},
+     * and the row may be an object. A path may also come as an array of its segments.
+     *
+     * @internal
+     *
+     * @param string|int|array<string|int|null>|null $name
+     */
+    public static function field(mixed $item, string|int|array|null $name): mixed
+    {
+        if ($name === null || is_array($name)) {
+            return Func::dataGet($item, $name);
+        }
+
+        if (static::accessible($item) && static::exists($item, $name)) {
+            return $item[$name];
+        }
+
+        // without a dot dataGet() looks for the same property itself
+        return is_object($item) && str_contains((string)$name, '.') && Func::isReadable($item, (string)$name)
+            ? $item->{$name}
+            : Func::dataGet($item, $name);
     }
 
     /**
@@ -1129,10 +1242,10 @@ class Arr
     }
 
     /**
-     * Flatten a multi-dimensional array into a single level.
+     * Flatten a multi-dimensional array into a single level, nested collections included.
      *
      * @param iterable<mixed> $array
-     * @param int|float $depth How many levels to flatten; INF for all of them.
+     * @param int|float $depth How many levels to flatten; INF for all of them, 0 or less for none.
      *
      * @return array<mixed>
      */
@@ -1141,8 +1254,10 @@ class Arr
         $result = [];
 
         foreach ($array as $item) {
-            if (is_array($item) && $depth >= 1) {
-                array_push($result, ...static::flatten($item, $depth - 1));
+            $nested = $item instanceof ReadableCollection || $item instanceof HashCollection ? $item->all() : $item;
+
+            if (is_array($nested) && $depth >= 1) {
+                array_push($result, ...static::flatten($nested, $depth - 1));
             } else {
                 $result[] = $item;
             }
@@ -1228,7 +1343,7 @@ class Arr
         $results = [];
 
         foreach ($array as $key => $item) {
-            $resolved = is_string($keyBy) || is_int($keyBy) ? Func::dataGet($item, $keyBy) : $keyBy($item, $key);
+            $resolved = is_string($keyBy) || is_int($keyBy) ? self::field($item, $keyBy) : $keyBy($item, $key);
 
             $results[self::toKey($resolved)] = $item;
         }
@@ -1272,7 +1387,8 @@ class Arr
     }
 
     /**
-     * Sort the array, and every nested array, by value - or by key for associative ones.
+     * Sort the array, and every nested array, by value - or by key for associative ones. Enums go by
+     * their values.
      *
      * @param array<array-key, mixed> $array
      * @param int $options
@@ -1293,9 +1409,11 @@ class Arr
             return $array;
         }
 
-        $descending ? rsort($array, $options) : sort($array, $options);
+        $marks = array_map(self::sortable(...), $array);
 
-        return $array;
+        $descending ? arsort($marks, $options) : asort($marks, $options);
+
+        return array_values(array_replace($marks, $array));
     }
 
     /**

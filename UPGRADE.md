@@ -53,14 +53,15 @@ Number::safeInt('1.9');   // 5.x: 1 (int)   6.0: '1.9' (string)
 B64::encodeSafe($data);  // 5.x: padding written as '~'   6.0: padding stripped
 ```
 
-Output is now readable by `atob()`, Python's `urlsafe_b64decode` and Go. `decodeSafe()` still
-accepts the old `~` form, so URLs minted by 5.x keep working.
+Output is now unpadded base64url, the form JWT and Go's `base64.RawURLEncoding` use. Python's
+`urlsafe_b64decode` needs the padding put back, `atob()` in a browser needs `-` and `_` replaced with
+`+` and `/`. `decodeSafe()` still accepts the old `~` form, so URLs minted by 5.x keep working.
 
 `B64::decode()` is strict by default and returns `null` for invalid input instead of `''`. Pass
 `false` as the second argument for the old lenient behaviour, or use the new `decodeOrThrow()`.
 
 **`URLify::downcode()` transliterates more.** With `ext-intl` installed, text the bundled maps left
-untouched — the `Œ`/`œ` ligature, CJK, Arabic — is now transliterated.
+untouched — the `Œ`/`œ` ligature, CJK — is now transliterated.
 
 ### Signature changes
 

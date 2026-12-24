@@ -8,6 +8,7 @@ use Php\Support\Interfaces\Arrayable;
 use Php\Support\Storage;
 use Php\Support\Structures\Collections\ArrayCollection;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class StorageTest extends TestCase
@@ -339,5 +340,83 @@ final class StorageTest extends TestCase
         $storage->merge(['error' => ['first', 'second'], 'tags' => ['x' => 1]]);
 
         self::assertSame(['error' => ['first', 'second'], 'tags' => ['x' => 1]], $storage->all());
+    }
+
+    #[Test]
+    public function writesAreReadBackWhenAKeyHasADot(): void
+    {
+        /** @var Storage<string, string> $storage */
+        $storage = new Storage(['db.host' => 'a']);
+
+        $storage['db.host'] = 'b';
+
+        self::assertSame('b', $storage['db.host']);
+        self::assertSame(['db.host' => 'b'], $storage->all());
+    }
+
+    #[Test]
+    #[TestWith([1.5])]
+    public function fractionalOffsetIsNotAPath(mixed $offset): void
+    {
+        $storage = new Storage([1 => 'one']);
+
+        $storage->offsetSet($offset, 'x');
+
+        self::assertSame('x', $storage->offsetGet($offset));
+        self::assertTrue($storage->offsetExists($offset));
+        self::assertSame([1 => 'one', '1.5' => 'x'], $storage->all());
+
+        $storage->offsetUnset($offset);
+
+        self::assertSame([1 => 'one'], $storage->all());
+    }
+
+    #[Test]
+    public function doesNotChangeTheArrayItWasGiven(): void
+    {
+        $source = [
+            'x' => ['y' => 1],
+            'z' => ['q' => 1],
+        ];
+
+        foreach ($source as &$branch) {
+            // the last element stays a reference after the loop
+        }
+
+        $storage = new Storage($source);
+        $storage->merge(['z' => ['q' => 2]]);
+        $storage->set('z.q', 3);
+
+        self::assertSame(3, $storage->get('z.q'));
+        self::assertSame(['x' => ['y' => 1], 'z' => ['q' => 1]], $source);
+    }
+
+    #[Test]
+    public function mergeDoesNotTouchNestedReferences(): void
+    {
+        $source = ['db' => ['main' => ['host' => 'a']]];
+
+        foreach ($source['db'] as &$connection) {
+            // likewise, one level deeper
+        }
+
+        $storage = (new Storage($source))->merge(['db' => ['main' => ['host' => 'b']]]);
+
+        self::assertSame('b', $storage->get('db.main.host'));
+        self::assertSame(['db' => ['main' => ['host' => 'a']]], $source);
+    }
+
+    #[Test]
+    #[TestWith([1.5])]
+    public function fractionalOffsetDoesNotReachANestedValue(mixed $offset): void
+    {
+        $storage = new Storage([1 => [5 => 'x']]);
+
+        self::assertFalse($storage->offsetExists($offset));
+        self::assertNull($storage->offsetGet($offset));
+
+        $storage->offsetUnset($offset);
+
+        self::assertSame([1 => [5 => 'x']], $storage->all());
     }
 }

@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace Php\Support;
 
 use Closure;
+use Php\Support\Exceptions\InvalidValueException;
 use Php\Support\Exceptions\MissingMethodException;
 use Php\Support\Helpers\Arr;
 use Php\Support\Helpers\Str;
 use Php\Support\Structures\Collections\ReadableCollection;
 use PropertyHookType;
 use ReflectionProperty;
-use RuntimeException;
 
 /**
  * The package's free functions, as static methods.
@@ -31,7 +31,8 @@ use RuntimeException;
 final class Func
 {
     /**
-     * Resolves a value: calls it when it is callable, returns it as-is otherwise.
+     * Resolves a value: calls a closure or an invokable object, returns anything else as-is, the name of
+     * a function included.
      */
     public static function value(mixed $value, mixed ...$params): mixed
     {
@@ -140,21 +141,81 @@ final class Func
     }
 
     /**
-     * Applies $fn to every element, keeping the keys.
+     * The declared or dynamic property that code of the $scope class reaches as `$target->{$name}`.
+     *
+     * property_exists() is also true for a static property and for one private to a subclass. For one that
+     * is private to the scope, when the object is of a subclass, it depends on whether there is a value.
+     *
+     * @internal
+     *
+     * @param class-string $scope
+     */
+    public static function accessibleProperty(object $target, string $name, string $scope): ?ReflectionProperty
+    {
+        foreach ([$scope, $target] as $owner) {
+            if (!property_exists($owner, $name)) {
+                continue;
+            }
+
+            $property = new ReflectionProperty($owner, $name);
+            $isOwn    = $property->getDeclaringClass()->name === $scope;
+
+            if (!$property->isStatic() && ($property->isPrivate() ? $isOwn : $owner === $target)) {
+                return $property;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether a property has something to read: a value or, for a virtual one, a `get` hook.
+     *
+     * @internal
+     */
+    public static function hasValue(object $target, ReflectionProperty $property): bool
+    {
+        return $property->isVirtual()
+            ? $property->hasHook(PropertyHookType::Get)
+            : $property->isInitialized($target);
+    }
+
+    /**
+     * get_object_vars() as code outside the object sees it.
+     *
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public static function publicProperties(object $target): array
+    {
+        return get_object_vars($target);
+    }
+
+    /**
+     * Applies $fn to every element, keeping the keys. An element under a repeated integer key is appended.
      *
      * @template TKey of array-key
      * @template TValue
      * @param callable $fn
      * @param iterable<TKey, TValue> $collection
      * @param mixed ...$args
-     * @return array<TKey, mixed>
+     * @return array<array-key, mixed>
      */
     public static function mapValue(callable $fn, iterable $collection, mixed ...$args): array
     {
         $result = [];
 
         foreach ($collection as $key => $value) {
-            $result[$key] = $fn($value, $key, ...$args);
+            $mapped = $fn($value, $key, ...$args);
+            $key    = Arr::toKey($key);
+
+            // a generator repeats its integer keys as soon as it is joined with `yield from`
+            if (is_int($key) && array_key_exists($key, $result)) {
+                $result[] = $mapped;
+            } else {
+                $result[$key] = $mapped;
+            }
         }
 
         return $result;
@@ -177,7 +238,10 @@ final class Func
     }
 
     /**
-     * Returns $value when $condition is truthy, $default otherwise. Both may be callables.
+     * Returns $value when $condition is truthy, $default otherwise.
+     *
+     * All three are resolved like {@see self::value()} does, except that $value is only called when it is
+     * a closure: it receives the resolved condition.
      */
     public static function when(mixed $condition, mixed $value, mixed $default = null): mixed
     {
@@ -197,7 +261,7 @@ final class Func
             $class = $class::class;
         }
 
-        return implode('\\', array_slice(explode('\\', $class), 0, -1));
+        return implode('\\', array_slice(explode('\\', self::withoutPath($class)), 0, -1));
     }
 
     /**
@@ -246,7 +310,15 @@ final class Func
     {
         $class = is_object($class) ? $class::class : $class;
 
-        return basename(str_replace('\\', '/', $class));
+        return basename(str_replace('\\', '/', self::withoutPath($class)));
+    }
+
+    /**
+     * The name of an anonymous class goes on with a null byte and the path of the file.
+     */
+    private static function withoutPath(string $class): string
+    {
+        return explode("\0", $class, 2)[0];
     }
 
     /**
@@ -298,34 +370,37 @@ final class Func
     }
 
     /**
-     * Calls a static method when it exists, returns null otherwise.
+     * Calls a static method when it exists and is public, returns null otherwise. A method that is not
+     * public goes to __callStatic() when the class has it, as in any call.
      */
     public static function remoteStaticCall(object|string|null $class, string $method, mixed ...$params): mixed
     {
-        if (!$class) {
-            return null;
-        }
+        return $class !== null && self::hasStaticMethod($class, $method)
+            ? $class::$method(...$params)
+            : null;
+    }
 
-        if ((is_object($class) || class_exists($class)) && method_exists($class, $method)) {
-            return $class::$method(...$params);
-        }
+    private static function hasStaticMethod(object|string $class, string $method): bool
+    {
+        $class = is_object($class) ? $class::class : $class;
 
-        return null;
+        // is_callable() alone would also agree to whatever __callStatic() may answer
+        return class_exists($class) && method_exists($class, $method) && is_callable([$class, $method]);
     }
 
     /**
      * Calls a static method or throws.
      *
-     * @throws RuntimeException when no target is given
-     * @throws MissingMethodException when the target has no such method
+     * @throws InvalidValueException when no target is given
+     * @throws MissingMethodException when the target has no such public static method
      */
     public static function remoteStaticCallOrThrow(object|string|null $class, string $method, mixed ...$params): mixed
     {
-        if (!$class) {
-            throw new RuntimeException('Target Class is absent');
+        if ($class === null || $class === '') {
+            throw new InvalidValueException('Target Class is absent');
         }
 
-        if ((is_object($class) || class_exists($class)) && method_exists($class, $method)) {
+        if (self::hasStaticMethod($class, $method)) {
             return $class::$method(...$params);
         }
 
@@ -335,19 +410,14 @@ final class Func
     }
 
     /**
-     * Calls an instance method when it exists, returns null otherwise.
+     * Calls an instance method when it exists and is public, returns null otherwise. A method that is not
+     * public goes to __call() when the class has it, as in any call.
      */
     public static function remoteCall(?object $class, string $method, mixed ...$params): mixed
     {
-        if (!$class) {
-            return null;
-        }
-
-        if (method_exists($class, $method)) {
-            return $class->$method(...$params);
-        }
-
-        return null;
+        return $class !== null && method_exists($class, $method) && is_callable([$class, $method])
+            ? $class->$method(...$params)
+            : null;
     }
 
     /**
@@ -367,7 +437,7 @@ final class Func
     }
 
     /**
-     * The getter for an attribute, when the object has one.
+     * The getter for an attribute, when the object has one, whatever its visibility.
      */
     public static function findGetterMethod(object $instance, string $attribute): ?string
     {
@@ -377,7 +447,7 @@ final class Func
     }
 
     /**
-     * The setter for an attribute, when the object has one.
+     * The setter for an attribute, when the object has one, whatever its visibility.
      */
     public static function findSetterMethod(object $instance, string $attribute): ?string
     {
@@ -387,13 +457,20 @@ final class Func
     }
 
     /**
-     * The name of the public property matching an attribute, or null.
+     * The name of the public property matching an attribute, or null: the attribute itself or its
+     * lowerCamel form.
      */
     public static function publicPropertyExists(object $instance, string $attribute): ?string
     {
-        $property = Str::toLowerCamel($attribute);
+        $properties = self::publicProperties($instance);
 
-        return array_key_exists($property, get_object_vars($instance)) ? $property : null;
+        return array_find(
+            [
+                $attribute,
+                Str::toLowerCamel($attribute),
+            ],
+            static fn(string $name): bool => array_key_exists($name, $properties)
+        );
     }
 
     /**

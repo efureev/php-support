@@ -166,14 +166,6 @@ class Str
     }
 
     /**
-     * Whether the character is a decimal digit.
-     */
-    private static function isDigit(string $char): bool
-    {
-        return strlen($char) === 1 && ctype_digit($char);
-    }
-
-    /**
      * Remove all multi-spaced characters
      *
      * @param string $str
@@ -188,7 +180,17 @@ class Str
 
     private static function addWordBoundariesToNumbers(string $str): string
     {
-        $res = preg_replace('/([a-zA-Z])(\d+)([a-zA-Z]?)/u', '$1 $2 $3', $str);
+        $res = preg_replace(
+            [
+                '/(?<=[\p{L}\p{M}])(\d+)(?=\p{L})/u',
+                '/(?<=[\p{L}\p{M}])(\d+)/u',
+            ],
+            [
+                ' $1 ',
+                ' $1',
+            ],
+            $str
+        );
         return is_string($res) ? $res : $str;
     }
 
@@ -234,13 +236,13 @@ class Str
 
         foreach (mb_str_split($str, 1, 'UTF-8') as $letter) {
             if ($letter === '_' || $letter === ' ' || $letter === '-') {
-                $cap_next = true;
+                // nothing to capitalise after yet: the first word follows $initCase
+                $cap_next = $res !== '' || $initCase;
                 continue;
             }
 
-            if (self::isUpper($letter) || self::isDigit($letter)) {
-                $res .= $letter;
-            } elseif (self::isLower($letter)) {
+            // most scripts have no case at all, so "neither upper nor lower" is no reason to drop a letter
+            if (preg_match('/^[\p{L}\p{M}\p{N}]$/u', $letter) === 1) {
                 $res .= $cap_next ? mb_strtoupper($letter, 'UTF-8') : $letter;
             }
 
@@ -257,6 +259,9 @@ class Str
      */
     public static function toLowerCamel(string $str): string
     {
+        // whatever comes before the first word would keep lcFirst() from reaching it
+        $str = preg_replace('/^[^\p{L}\p{N}]+/u', '', $str) ?? $str;
+
         return self::toCamelInitCase(self::lcFirst($str), false);
     }
 
@@ -286,6 +291,8 @@ class Str
      * Key = search value
      * Value = replace value
      *
+     * The text is gone through once, the longest key first: an inserted value is not searched again.
+     *
      * @param string $str
      * @param array<string,string> $replace
      *
@@ -293,7 +300,9 @@ class Str
      */
     public static function replaceByTemplate(string $str, array $replace): string
     {
-        return str_replace(array_keys($replace), array_values($replace), $str);
+        unset($replace['']);
+
+        return strtr($str, $replace);
     }
 
     public static function isRegExp(string $regex): bool
@@ -313,18 +322,18 @@ class Str
             throw new InvalidParamException("Length must be a positive integer, $length given", 'length');
         }
 
+        if (mb_strlen($str) <= $length) {
+            return $str;
+        }
+
         $ret        = mb_substr($str, 0, $length);
         $last_space = mb_strrpos($ret, ' ');
 
-        if ($last_space !== false && $str !== $ret) {
+        if ($last_space !== false) {
             $ret = mb_substr($ret, 0, $last_space);
         }
 
-        if ($ret !== $str) {
-            $ret .= $append;
-        }
-
-        return $ret;
+        return $ret . $append;
     }
 
 
@@ -366,10 +375,19 @@ class Str
         // One made of letters or digits cannot be told from the text, so it is left alone.
         if ($separator !== '' && !ctype_alnum($separator)) {
             $quoted = preg_quote($separator, '/');
-            $slug   = (string)preg_replace(
+            $first  = mb_substr($separator, 0, 1);
+            $length = mb_strlen($separator);
+
+            // `--` may meet a `-` of the text: any longer run of the character is one separator then,
+            // and at the ends even a shorter one
+            $isRun = $length > 1 && $separator === str_repeat($first, $length);
+            $run   = $isRun ? '(?:' . preg_quote($first, '/') . '){' . $length . ',}' : "(?:$quoted)+";
+            $edge  = $isRun ? '(?:' . preg_quote($first, '/') . ')+' : $quoted;
+
+            $slug = (string)preg_replace(
                 [
-                    "/(?:$quoted)+/",
-                    "/^$quoted|$quoted$/D",
+                    "/$run/",
+                    "/^$edge|$edge$/D",
                 ],
                 [
                     addcslashes($separator, '\\$'),
@@ -495,14 +513,22 @@ class Str
     public static function contains(string $haystack, string|array $needles, bool $ignoreCase = false): bool
     {
         if ($ignoreCase) {
-            $haystack = mb_strtolower($haystack, 'UTF-8');
+            $haystack = self::foldCase($haystack);
         }
 
         return array_any(
             (array)$needles,
             static fn(string $needle): bool => $needle !== ''
-                && str_contains($haystack, $ignoreCase ? mb_strtolower($needle, 'UTF-8') : $needle)
+                && str_contains($haystack, $ignoreCase ? self::foldCase($needle) : $needle)
         );
+    }
+
+    /**
+     * Lower case is not enough to compare: a final `Σ` becomes `ς` and any other one `σ`.
+     */
+    private static function foldCase(string $str): string
+    {
+        return mb_convert_case(mb_strtolower($str, 'UTF-8'), MB_CASE_FOLD_SIMPLE, 'UTF-8');
     }
 
     /**
@@ -665,7 +691,7 @@ class Str
     }
 
     /**
-     * Upper-case the first letter of every word, multibyte-aware.
+     * Upper-case the first letter of every word and lower-case the rest, multibyte-aware.
      */
     public static function title(string $str): string
     {

@@ -22,6 +22,13 @@ use Php\Support\Func;
  */
 trait ConfigurableTrait
 {
+    /**
+     * @param array<TKey, TValue>|ArrayAccess<TKey, TValue> $attributes An object is read with foreach: through
+     *                                                                  its iterator or, without one, by its
+     *                                                                  public properties.
+     *
+     * @throws InvalidParamException on a key with neither a setter nor a property the trait can reach
+     */
     public function configurable(array|ArrayAccess $attributes, bool $throwOnMissingProp = true): static
     {
         foreach ($attributes as $key => $value) {
@@ -51,12 +58,15 @@ trait ConfigurableTrait
 
     protected function propertyExists(string $name): bool
     {
-        return property_exists($this, $name);
+        return Func::accessibleProperty($this, $name, self::class) !== null;
     }
 
     protected function callSetterProp(string $key, mixed $value): bool
     {
-        if ($method = Func::findSetterMethod($this, $key)) {
+        $method = Func::findSetterMethod($this, $key);
+
+        // one private to a subclass is out of reach here
+        if ($method !== null && is_callable([$this, $method])) {
             $this->$method($value);
 
             return true;

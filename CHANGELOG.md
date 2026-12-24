@@ -21,34 +21,75 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 - `Arr::keyBy` and `ArrayCollection::keyBy` always read a string as a field name. A field called `date` or `key` used to call the function of that name
 - A field name given to `sum`, `avg`, `min`, `max`, `median`, `sortBy`, `groupBy`, `countBy` and `unique` works on objects too. It used to read as `null`, which made `sum('price')` a silent `0`
 - Grouping and indexing by a fraction keeps the fraction in the key: `1.2` and `1.9` used to share the group `1`
-- `Arr::dataToArray` and `Json::encode` convert an enum to its value, or to its name when it has none, instead of an array of both
-- `Arr::flatten` with a depth of `0` leaves the nesting alone instead of removing all of it
+- `Arr::dataToArray` and `Json::encode` convert an enum to its value, or to its name when it has none, instead of an array of both. An enum that implements `Arrayable`, `Jsonable` or `JsonSerializable` keeps that form
+- `Arr::keyBy`, `Arr::pluck` and `sortBy` with several fields look for a field by its exact name before they take the name for a path, as `Arr::get` does: `a.b` is `$row['a.b']` when there is one, and `$row['a']['b']` otherwise
+- `ArrayCollection::flip` throws `InvalidParamException` on an element that cannot be a key, like an array, instead of skipping it with a warning
+- `Arr::flatten` with a depth of `0` or less leaves the nesting alone instead of removing all of it
+- `flatten` goes into nested collections, so `$collection->chunk(2)->flatten()` gives the elements back, and `collapse` takes any iterable: it used to drop `HashCollection`, `Storage` and `ArrayObject`
+- `sortBy` with several fields throws `InvalidParamException` on a direction it does not know, which used to mean "descending". It knows `true` and `false`, `asc` and `desc`, `SORT_ASC` and `SORT_DESC`, and the `SortDirection` enum of PHP 8.6
+- `Arr::set`, and `Storage` with it, writes to the exact top-level key when there is one, as `Arr::get` reads it: `db.host` of `['db.host' => 'a']` used to go to `['db' => ['host' => …]]`, where the next read did not see it
+- `ArrayCollection::unless` passes the value itself to the callbacks, not its negation
+- `UseStorage` and `UseConfigurableStorage` write to a declared property that has no value yet, so its type is checked. The value used to go to the storage, and reading the property was an error
+- `Func::publicPropertyExists` and `getPropertyValue` try the name as it is before its lowerCamel form, and so find `$user_id` and `$URL`
+- `Func::remoteStaticCallOrThrow` throws `InvalidValueException`, still a `RuntimeException`, when there is no target
+- `Str` separates every number inside a word when it splits one: `a1b2c3` is `a_1_b_2_c_3` in snake case and `A1B2C3` in camel case. Every other number used to be missed
+- `Str::toCamel` and `toLowerCamel` keep the letters of scripts without upper and lower case, like Arabic or Japanese, and digits of any script. They used to drop them
+- `Str::toLowerCamel` starts in lower case whatever separators come first: `_UserId` is `userId`
+- `Str::replaceByTemplate` goes through the text once, the longest key first, and does not search the values it has inserted
 - `ArrayCollection::mapByKey` applies the callback even when no value name is given
 - `Str::ucFirst` uses the title case of a letter: `ß` becomes `Ss`, not `SS`
 - `Str::ulid` rejects a timestamp that is negative or wider than 48 bits
-- `Bit` rejects a binary string wider than an integer
+- `Bit` rejects a binary string wider than an integer or with a trailing line break
+- `Number::safeInt` leaves a number with a trailing line break a string
 - The string form of `ArrayCollection` ends with the object id: `spl_object_hash()` is deprecated in PHP 8.6
 - `Arr::dataToArray` walks nested values itself and does not call a method overriding it for them
-- `HashCollection::keys`, `map` and `filter` give a numeric key as a string, as the other callbacks do
+- `HashCollection` gives a numeric key as a string to every callback and in `keys()`, as its types declare. It used to be an `int`: a callback that asks for `int $key` now fails
 - The package calls its own helpers through `Func`, so a global function of the same name declared by another package cannot change how it works
 
 ### Fixed
 
 - Fix `Json::encode` and `Arr::dataToArray` losing dates: a `DateTimeInterface` became `[]`
-- Fix `Json::encode` and `Arr::dataToArray` exhausting the memory on an object that contains itself: the first returns `null`, or throws when asked to by `JSON_THROW_ON_ERROR`, the second throws `RecursionException`
+- Fix `Json::encode` and `Arr::dataToArray` exhausting the memory on an object or an array that contains itself: the first returns `null`, or throws when asked to by `JSON_THROW_ON_ERROR`, the second throws `RecursionException`
 - Fix `Json::encode`, `Arr::dataToArray`, `Arr::toIndexedArray` and `Arr::sortRecursive` changing the array of the caller when one of its elements is a reference
 - Fix `Json::encodeOrThrow` letting `JsonException` through when called with `JSON_THROW_ON_ERROR`
 - Fix `Arr::remove` looking up a key inside the branch of the previous one: removing `['x.y', 'z']` could delete `x.z` and keep `z`
 - Fix `dataGet` and `mapByKey` failing on a property that is private, protected, static, uninitialised or write-only instead of treating it as missing
-- Fix elements of a generator getting lost when its integer keys repeat, as they do after `yield from`
-- Fix `ArrayCollection::diff`, `intersect` and `implode` failing on enums
+- Fix `Json::encode` exhausting the memory on an object whose `jsonSerialize()` returns the object itself: its public fields are written, as `json_encode` does
+- Fix `Json::encode` exhausting the memory when every `jsonSerialize()` creates new objects without end: it stops at the given depth
+- Fix `Json::encode` and `Arr::dataToArray` losing the content of a `SimpleXMLElement`
+- Fix `Arr::toArray` ignoring the data of the object that `jsonSerialize()` returns, and returning private and protected fields of a plain object under names with a null byte
+- Fix `Arr::merge`, `Storage`, `ArrayCollection` and `HashCollection` changing the array of the caller when one of its elements is a reference, as `foreach ($rows as &$row)` leaves the last one
+- Fix elements of a generator getting lost when its integer keys repeat, as they do after `yield from`, in `mapValue` as well
+- Fix `ArrayCollection::diff`, `intersect` and `implode`, `HashCollection::implode` and `Arr::duplicates` failing on enums
+- Fix `ArrayCollection::diff`, `intersect` and `Arr::duplicates` taking all nested arrays for equal, and failing on objects without a string form: those are compared by identity
+- Fix `ArrayCollection::diff`, `intersect` and `zip` losing elements of a generator that repeats its string keys
+- Fix `sort`, `sortDesc`, `sortBy`, `min` and `max` of the collections and `Arr::sortRecursive` giving an arbitrary order of enums, on their own or inside of an array: they go by their values
+- Fix `sortBy` with several fields ignoring the rest of them after a comparator that returns `0.0`, `null` or `false`, and rejecting a callable array
+- Fix `sortBy` with several fields ignoring `descending`, the direction of a callback and `ASC` in capitals, which sorted the other way round
+- Fix `Arr::fillKeysByValues` and `ArrayCollection::flip` losing elements that are fractions, `null` or enums
+- Fix `pluck` and `keyBy` not finding a property of an object when its name has a dot
 - Fix `pluck`, `keyBy`, `groupBy`, `countBy` and `prepend` raising a deprecation on PHP 8.5 when the key is `null`, and failing when it is an enum
 - Fix integer offsets of `Storage`, `UseStorage` and `HashCollection`, which raised a `TypeError`, and integer keys in `Arr::has` and `Arr::remove`
 - Fix `unset($object['storage'])` failing on an object with `UseStorage`
+- Fix fractional offsets: `Storage` took `1.5` for the path `1` → `5`, `UseStorage` raised a `TypeError`
+- Fix `UseStorage`, `ConfigurableTrait` and `ReadOnlyProperties` failing on static properties and on those private to a subclass, `ReadOnlyProperties` not finding a property private to the parent that uses it, and `UseStorage` failing on a property with a `set` hook only
+- Fix `TraitBooter` leaving a class half booted when booting throws: the next instance tries again
+- Fix `Func::remoteCall`, `remoteStaticCall` and `remoteStaticCallOrThrow` failing with an `Error` on a method that is not public or not static, and `remoteCall` ignoring a falsy object, such as an empty `SimpleXMLElement`
+- Fix `Func::mapValue` losing elements under keys that are fractions, `null` or enums
+- Fix `Func::classBasename` and `classNamespace` giving a part of a file path for an anonymous class
+- Fix `TestingHelper::runProtectedMethod` raising a deprecation on PHP 8.6 for a static method of an object
 - Fix `$storage[] = $value` overwriting the previously appended element
 - Fix `Arr::toPostgresArray`, `Arr::toPostgresPoint` and `Point::toPgDB` rounding floats to 14 digits and raising a warning on `NAN`
 - Fix `Arr::toPostgresArray` failing on enums, and `Arr::fromPostgresArrayWithBraces` ignoring custom braces of nested arrays
 - Fix `ConditionalHandler` raising a `TypeError` when the condition returns anything but a boolean
+- Fix `Arr::fromPostgresArray` reading an array with explicit bounds, `[0:1]={10,20}`, as an empty one
+- Fix `Arr::fromPostgresPoint` rejecting `Infinity` and `NaN`, which `Arr::toPostgresPoint` writes
+- Fix `Str::contains` missing a Greek word that ends with a sigma when the case is ignored
+- Fix `Str::truncate` changing a text that fits when it is not valid UTF-8
+- Fix `Str::slugifyWithFormat` leaving runs of a separator made of different characters, like `-_`, in the slug
+- Fix `URLify::downcode` changing the case of `Ę`, `Ī`, `Ķ`, `Ū` and the Serbian `Ј`, and leaving separate accents in the text
+- Fix `B64::decodeSafe` rejecting data with line breaks or with more padding than it needs
+- Fix `Bit::flags` missing the highest bit, and `Number::ordinal` failing on `PHP_INT_MIN`
 - Fix `Str::toDelimited` doubling a delimiter of several characters, and `Str::slugify` cutting letters off the text when the separator is made of letters
 - Fix `Number::format` changing integers above 2^53, and `Number::isInteger` warning on floats outside the `int` range and missing whole ones from `1.0e14` up
 - Fix `Number::humanize` for sizes below one byte and for those that round up to the next unit: `1048575` is `1 MB`, not `1024 KB`

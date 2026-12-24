@@ -8,8 +8,11 @@ use Php\Support\Exceptions\InvalidParamException;
 use Php\Support\Exceptions\MissingPropertyException;
 use Php\Support\Interfaces\Arrayable;
 use Php\Support\Structures\Collections\ArrayCollection;
+use Php\Support\Structures\Collections\HashCollection;
+use Php\Support\Tests\Enums\data\LevelEnum;
 use Php\Support\Tests\Enums\data\PureEnum;
 use Php\Support\Tests\Helpers\PropertyVisibility;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -1159,5 +1162,648 @@ final class ArrayCollectionTest extends TestCase
         $c = new ArrayCollection([$user(1, null), $user(2, 'bob')]);
 
         self::assertSame([1 => null, 2 => 'bob'], $c->mapByKey('id', 'nick')->all());
+    }
+
+    #[Test]
+    public function flipKeepsEveryElement(): void
+    {
+        self::assertSame(
+            [
+                'First' => 0,
+                '1.5'   => 1,
+                ''      => 2,
+                'a'     => 3,
+            ],
+            (new ArrayCollection([PureEnum::First, 1.5, null, 'a']))->flip()->all()
+        );
+    }
+
+    #[Test]
+    public function sortByManyAcceptsAPathGivenAsAnArray(): void
+    {
+        $c = new ArrayCollection(
+            [
+                'x' => ['o' => ['n' => 'z']],
+                'y' => ['o' => ['n' => 'a']],
+            ]
+        );
+
+        self::assertSame(['y', 'x'], array_keys($c->sortBy([[['o', 'n'], 'asc']])->all()));
+    }
+
+    /**
+     * @param list<int> $expected
+     * @param array<int, mixed> $comparisons
+     */
+    #[Test]
+    #[DataProvider('directionsOfSeveralFields')]
+    public function sortBySeveralFieldsHonoursEveryDirection(
+        array $expected,
+        array $comparisons,
+        bool $descending
+    ): void {
+        $c = new ArrayCollection(
+            [
+                [
+                    'id' => 1,
+                    'a'  => 1,
+                    'b'  => 1,
+                ],
+                [
+                    'id' => 2,
+                    'a'  => 1,
+                    'b'  => 2,
+                ],
+                [
+                    'id' => 3,
+                    'a'  => 2,
+                    'b'  => 1,
+                ],
+            ]
+        );
+
+        self::assertSame(
+            $expected,
+            $c->sortBy($comparisons, descending: $descending)->values()->pluck('id')->all()
+        );
+    }
+
+    /**
+     * @return array<string, array{list<int>, array<int, mixed>, bool}>
+     */
+    public static function directionsOfSeveralFields(): array
+    {
+        $byB = static fn(array $x, array $y): int => $x['b'] <=> $y['b'];
+
+        return [
+            'ascending by default'            => [
+                [
+                    1,
+                    2,
+                    3,
+                ],
+                [
+                    'a',
+                    'b',
+                ],
+                false,
+            ],
+            'descending as the default'       => [
+                [
+                    3,
+                    2,
+                    1,
+                ],
+                [
+                    'a',
+                    'b',
+                ],
+                true,
+            ],
+            'own direction beats the default' => [
+                [
+                    3,
+                    1,
+                    2,
+                ],
+                [
+                    'a',
+                    [
+                        'b',
+                        'asc',
+                    ],
+                ],
+                true,
+            ],
+            'direction in capitals'           => [
+                [
+                    1,
+                    2,
+                    3,
+                ],
+                [
+                    [
+                        'a',
+                        'ASC',
+                    ],
+                    [
+                        'b',
+                        'Asc',
+                    ],
+                ],
+                false,
+            ],
+            'descending in capitals'          => [
+                [
+                    3,
+                    1,
+                    2,
+                ],
+                [
+                    [
+                        'a',
+                        'DESC',
+                    ],
+                    'b',
+                ],
+                false,
+            ],
+            'direction as a boolean'          => [
+                [
+                    3,
+                    1,
+                    2,
+                ],
+                [
+                    [
+                        'a',
+                        false,
+                    ],
+                    [
+                        'b',
+                        true,
+                    ],
+                ],
+                false,
+            ],
+            'comparator with a direction'     => [
+                [
+                    2,
+                    1,
+                    3,
+                ],
+                [
+                    [
+                        $byB,
+                        'desc',
+                    ],
+                    'a',
+                ],
+                false,
+            ],
+            'comparator under the default'    => [
+                [
+                    2,
+                    3,
+                    1,
+                ],
+                [
+                    $byB,
+                    'a',
+                ],
+                true,
+            ],
+            'comparator without a direction'  => [
+                [
+                    1,
+                    3,
+                    2,
+                ],
+                [
+                    $byB,
+                    'a',
+                ],
+                false,
+            ],
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{mixed, list<int>}>
+     */
+    public static function sortDirections(): iterable
+    {
+        yield 'true' => [
+            true,
+            [
+                1,
+                2,
+                3,
+            ],
+        ];
+        yield 'false' => [
+            false,
+            [
+                3,
+                2,
+                1,
+            ],
+        ];
+        yield 'no direction' => [
+            null,
+            [
+                1,
+                2,
+                3,
+            ],
+        ];
+        yield 'word' => [
+            'Ascending',
+            [
+                1,
+                2,
+                3,
+            ],
+        ];
+        yield 'opposite word' => [
+            'descending',
+            [
+                3,
+                2,
+                1,
+            ],
+        ];
+        yield 'constant' => [
+            SORT_ASC,
+            [
+                1,
+                2,
+                3,
+            ],
+        ];
+        yield 'opposite constant' => [
+            SORT_DESC,
+            [
+                3,
+                2,
+                1,
+            ],
+        ];
+
+        if (enum_exists('SortDirection')) {
+            yield 'native enum' => [
+                constant('SortDirection::Ascending'),
+                [
+                    1,
+                    2,
+                    3,
+                ],
+            ];
+            yield 'opposite native enum' => [
+                constant('SortDirection::Descending'),
+                [
+                    3,
+                    2,
+                    1,
+                ],
+            ];
+        }
+    }
+
+    /**
+     * @param list<int> $expected
+     */
+    #[Test]
+    #[DataProvider('sortDirections')]
+    public function sortByUnderstandsADirection(mixed $direction, array $expected): void
+    {
+        $rows = new ArrayCollection([['a' => 2], ['a' => 1], ['a' => 3]]);
+
+        self::assertSame($expected, $rows->sortBy([['a', $direction]])->pluck('a')->all());
+    }
+
+    #[Test]
+    public function sortByTakesTheCommonDirectionWhenAFieldHasNone(): void
+    {
+        $rows = new ArrayCollection([['a' => 2], ['a' => 1], ['a' => 3]]);
+
+        self::assertSame([3, 2, 1], $rows->sortBy([['a', null]], descending: true)->pluck('a')->all());
+    }
+
+    #[Test]
+    public function sortByRejectsAnUnknownDirection(): void
+    {
+        // it used to mean "descending"
+        $this->expectException(InvalidParamException::class);
+
+        (new ArrayCollection([['a' => 2], ['a' => 1]]))->sortBy([['a', 'down']]);
+    }
+
+    #[Test]
+    public function sortByTakesACallableArrayAmongTheComparisons(): void
+    {
+        $rows = new ArrayCollection([['a' => 2], ['a' => 1], ['a' => 3]]);
+
+        self::assertSame([1, 2, 3], $rows->sortBy([[self::class, 'compareByA']])->pluck('a')->all());
+        self::assertSame([3, 2, 1], $rows->sortBy([[[self::class, 'compareByA'], 'desc']])->pluck('a')->all());
+    }
+
+    /**
+     * @param array{a: int} $left
+     * @param array{a: int} $right
+     */
+    public static function compareByA(array $left, array $right): int
+    {
+        return $left['a'] <=> $right['a'];
+    }
+
+    #[Test]
+    public function sortByGoesOnToTheNextFieldAfterATieOfFloats(): void
+    {
+        $rows = new ArrayCollection(
+            [
+                [
+                    'p' => 1.5,
+                    'n' => 'b',
+                ],
+                [
+                    'p' => 1.5,
+                    'n' => 'a',
+                ],
+                [
+                    'p' => 0.9,
+                    'n' => 'd',
+                ],
+                [
+                    'p' => 0.5,
+                    'n' => 'c',
+                ],
+            ]
+        );
+
+        self::assertSame(
+            [
+                'c',
+                'd',
+                'a',
+                'b',
+            ],
+            $rows->sortBy([static fn(array $a, array $b) => $a['p'] - $b['p'], 'n'])->pluck('n')->all()
+        );
+    }
+
+    #[Test]
+    public function enumsAreOrderedByTheirValues(): void
+    {
+        // PHP itself calls any enum both greater and less than another one
+        $rows   = new ArrayCollection(
+            [
+                [
+                    'l' => LevelEnum::Mid,
+                    'n' => 0,
+                ],
+                [
+                    'l' => LevelEnum::High,
+                    'n' => 3,
+                ],
+                [
+                    'l' => LevelEnum::Low,
+                    'n' => 2,
+                ],
+                [
+                    'l' => LevelEnum::Low,
+                    'n' => 1,
+                ],
+            ]
+        );
+        $levels = $rows->pluck('l');
+
+        self::assertSame([2, 1, 0, 3], $rows->sortBy('l')->pluck('n')->all());
+        self::assertSame([1, 2, 0, 3], $rows->sortBy(['l', 'n'])->pluck('n')->all());
+        self::assertSame([3, 0, 1, 2], $rows->sortBy([['l', 'desc'], 'n'])->pluck('n')->all());
+        self::assertSame(LevelEnum::Low, $rows->min('l'));
+        self::assertSame(LevelEnum::High, $rows->max('l'));
+        self::assertSame(
+            [
+                2 => LevelEnum::Low,
+                3 => LevelEnum::Low,
+                0 => LevelEnum::Mid,
+                1 => LevelEnum::High,
+            ],
+            $levels->sort()->all()
+        );
+        self::assertSame(
+            [
+                1 => LevelEnum::High,
+                0 => LevelEnum::Mid,
+                2 => LevelEnum::Low,
+                3 => LevelEnum::Low,
+            ],
+            $levels->sortDesc()->all()
+        );
+    }
+
+    #[Test]
+    public function prependTakesAnEnumAsAKey(): void
+    {
+        self::assertSame([10 => 5, 0 => 1], (new ArrayCollection([1]))->prepend(5, LevelEnum::Low)->all());
+    }
+
+    #[Test]
+    public function repeatedKeysOfAGeneratorDoNotHideItsElements(): void
+    {
+        $items      = static function (): \Generator {
+            yield 'k' => 1;
+            yield 'k' => 2;
+            yield 'k' => 3;
+        };
+        $collection = new ArrayCollection([1, 2, 3]);
+
+        self::assertSame([], $collection->diff($items())->all());
+        self::assertSame([1, 2, 3], $collection->intersect($items())->all());
+        self::assertSame(
+            [
+                [
+                    1,
+                    1,
+                ],
+                [
+                    2,
+                    2,
+                ],
+                [
+                    3,
+                    3,
+                ],
+            ],
+            array_map(static fn($row) => $row->all(), $collection->zip($items())->all())
+        );
+    }
+
+    #[Test]
+    public function diffAndIntersectTellRowsApart(): void
+    {
+        $rows = new ArrayCollection([['id' => 1], ['id' => 2, 'n' => 'a'], ['id' => 3]]);
+
+        self::assertSame([0 => ['id' => 1], 2 => ['id' => 3]], $rows->diff([['n' => 'a', 'id' => 2]])->all());
+        self::assertSame([1 => ['id' => 2, 'n' => 'a']], $rows->intersect([['n' => 'a', 'id' => 2]])->all());
+    }
+
+    #[Test]
+    public function diffTellsObjectsApart(): void
+    {
+        $first  = new \stdClass();
+        $second = new \stdClass();
+
+        self::assertSame([1 => $second], (new ArrayCollection([$first, $second]))->diff([$first])->all());
+    }
+
+    #[Test]
+    public function unlessPassesTheValueItself(): void
+    {
+        $seen   = [];
+        $record = static function (ArrayCollection $collection, mixed $value) use (&$seen): void {
+            $seen[] = $value;
+        };
+
+        (new ArrayCollection([1]))->unless(0, $record);
+        (new ArrayCollection([1]))->unless(5, $record, $record);
+
+        self::assertSame([0, 5], $seen);
+    }
+
+    #[Test]
+    public function flattenGoesIntoNestedCollections(): void
+    {
+        self::assertSame([1, 2, 3], (new ArrayCollection([1, 2, 3]))->chunk(2)->flatten()->all());
+        self::assertSame(
+            [
+                1,
+                2,
+                3,
+            ],
+            (new ArrayCollection([new HashCollection(['a' => 1]), [new ArrayCollection([2, 3])]]))->flatten()->all()
+        );
+    }
+
+    #[Test]
+    public function nullIsNotAKeyOfACollection(): void
+    {
+        $collection = new ArrayCollection([1]);
+
+        self::assertFalse(isset($collection[null]));
+    }
+
+    #[Test]
+    public function sortByTakesAComparatorThatReturnsABool(): void
+    {
+        $rows = new ArrayCollection([['a' => 2, 'n' => 'y'], ['a' => 2, 'n' => 'x'], ['a' => 1, 'n' => 'z']]);
+
+        self::assertSame(
+            [
+                'z',
+                'x',
+                'y',
+            ],
+            $rows->sortBy([static fn(array $l, array $r) => $l['a'] > $r['a'], 'n'])->pluck('n')->all()
+        );
+    }
+
+    #[Test]
+    public function isNotTiedToTheArrayItWasMadeFrom(): void
+    {
+        $rows = [
+            1,
+            2,
+            3,
+        ];
+
+        foreach ($rows as &$row) {
+            // the last element stays a reference after the loop
+        }
+
+        $collection = new ArrayCollection($rows);
+        $collection->set(2, 20);
+        $row = 30;
+
+        self::assertSame([1, 2, 20], $collection->all());
+        self::assertSame([1, 2, 30], $rows);
+    }
+
+    #[Test]
+    public function enumsInsideOfATupleAreOrderedByTheirValues(): void
+    {
+        $rows  = new ArrayCollection(
+            [
+                [
+                    'l' => LevelEnum::Mid,
+                    'n' => 2,
+                ],
+                [
+                    'l' => LevelEnum::Low,
+                    'n' => 3,
+                ],
+                [
+                    'l' => LevelEnum::Mid,
+                    'n' => 1,
+                ],
+                [
+                    'l' => LevelEnum::High,
+                    'n' => 0,
+                ],
+                [
+                    'l' => LevelEnum::Low,
+                    'n' => 1,
+                ],
+            ]
+        );
+        $tuple = static fn(array $row): array => [
+            $row['l'],
+            $row['n'],
+        ];
+
+        self::assertSame(
+            [
+                [
+                    LevelEnum::Low,
+                    1,
+                ],
+                [
+                    LevelEnum::Low,
+                    3,
+                ],
+                [
+                    LevelEnum::Mid,
+                    1,
+                ],
+                [
+                    LevelEnum::Mid,
+                    2,
+                ],
+                [
+                    LevelEnum::High,
+                    0,
+                ],
+            ],
+            array_values($rows->sortBy($tuple)->map($tuple)->all())
+        );
+        self::assertSame([LevelEnum::Low, 1], $rows->min($tuple));
+        self::assertSame([LevelEnum::High, 0], $rows->max($tuple));
+        self::assertSame([[1, 'b'], [2, 'a']], (new ArrayCollection([[2, 'a'], [1, 'b']]))->sort()->values()->all());
+    }
+
+    #[Test]
+    public function theSmallestAndTheLargestEnumAreFoundInAnyPosition(): void
+    {
+        foreach (
+            [
+                [
+                    LevelEnum::Low,
+                    LevelEnum::High,
+                    LevelEnum::Mid,
+                ],
+                [
+                    LevelEnum::High,
+                    LevelEnum::Low,
+                    LevelEnum::Mid,
+                ],
+                [
+                    LevelEnum::Mid,
+                    LevelEnum::High,
+                    LevelEnum::Low,
+                ],
+            ] as $levels
+        ) {
+            $collection = new ArrayCollection($levels);
+            $tuple      = static fn(LevelEnum $level): array => [
+                $level,
+                1,
+            ];
+
+            self::assertSame(LevelEnum::Low, $collection->min());
+            self::assertSame(LevelEnum::High, $collection->max());
+            self::assertSame([LevelEnum::Low, 1], $collection->min($tuple));
+            self::assertSame([LevelEnum::High, 1], $collection->max($tuple));
+        }
     }
 }

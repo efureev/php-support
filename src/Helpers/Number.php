@@ -165,9 +165,10 @@ class Number
      */
     public static function ordinal(int $value): string
     {
-        $abs = abs($value);
+        // the remainder first: PHP_INT_MIN has no positive counterpart
+        $abs = abs($value % 100);
 
-        if ($abs % 100 >= 11 && $abs % 100 <= 13) {
+        if ($abs >= 11 && $abs <= 13) {
             return $value . 'th';
         }
 

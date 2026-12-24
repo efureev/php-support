@@ -7,9 +7,11 @@ namespace Php\Support\Tests\Helpers;
 use JsonException;
 use Php\Support\Exceptions\ExceptionInterface;
 use Php\Support\Exceptions\InvalidValueException;
+use Php\Support\Exceptions\RecursionException;
 use Php\Support\Helpers\Json;
 use Php\Support\Tests\Enums\data\IntEnum;
 use Php\Support\Tests\Enums\data\StringsEnum;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Throwable;
 
@@ -346,5 +348,103 @@ final class JsonTest extends TestCase
         };
 
         self::assertSame('custom', $json::encodeOrThrow(1));
+    }
+
+    public function testEncodeOfAnArrayThatContainsItself(): void
+    {
+        $cycle         = ['x' => 1];
+        $cycle['self'] = &$cycle;
+
+        self::assertNull(Json::encode($cycle));
+    }
+
+    public function testEncodeOfAnObjectThatSerializesToItself(): void
+    {
+        $value = new class implements \JsonSerializable {
+            public int $shown     = 1;
+            protected int $hidden = 2;
+
+            public function jsonSerialize(): static
+            {
+                return $this;
+            }
+        };
+
+        self::assertSame('{"shown":1}', json_encode($value));
+        self::assertSame('{"shown":1}', Json::encode($value));
+    }
+
+    #[Test]
+    public function encodeStopsWhereTheDepthEnds(): void
+    {
+        // each step gives a new object: only the depth can stop it
+        self::assertNull(Json::encode(new EndlessJsonFixture()));
+        self::assertNull(Json::encode(new EndlessJsonFixture(1)));
+        // two at each level make a tree of 2^depth nodes: it has to stop at the first branch
+        self::assertNull(Json::encode(new EndlessJsonFixture(2)));
+
+        self::assertSame('[[1]]', Json::encode([[1]], depth: 2));
+        self::assertNull(Json::encode([[1]], depth: 1));
+        self::assertSame('1', Json::encode(1, depth: 1));
+
+        $this->expectException(\JsonException::class);
+        $this->expectExceptionCode(JSON_ERROR_DEPTH);
+
+        Json::encode(new EndlessJsonFixture(2), JSON_THROW_ON_ERROR);
+    }
+
+    #[Test]
+    public function encodeKeepsTheContentOfXml(): void
+    {
+        self::assertSame(
+            '{"item":["1","2"],"title":"hi"}',
+            Json::encode(simplexml_load_string('<rss><item>1</item><item>2</item><title>hi</title></rss>'))
+        );
+    }
+
+    #[Test]
+    public function encodeLetsAnExceptionOfTheCallerThrough(): void
+    {
+        $value = new class implements \JsonSerializable {
+            public function jsonSerialize(): mixed
+            {
+                throw new RecursionException('mine');
+            }
+        };
+
+        $this->expectException(RecursionException::class);
+        $this->expectExceptionMessage('mine');
+
+        Json::encode($value);
+    }
+
+    #[Test]
+    public function encodeLeavesTheReasonOfAFailureInJsonLastError(): void
+    {
+        $cycle       = new \stdClass();
+        $cycle->self = $cycle;
+
+        json_encode(1);
+
+        self::assertNull(Json::encode(['a' => ['b' => 1]], depth: 1));
+        self::assertSame(JSON_ERROR_DEPTH, json_last_error());
+
+        self::assertNull(Json::encode($cycle));
+        self::assertSame(JSON_ERROR_RECURSION, json_last_error());
+
+        self::assertSame('1', Json::encode(1));
+        self::assertSame(JSON_ERROR_NONE, json_last_error());
+    }
+
+    #[Test]
+    public function partialOutputIsNotCutAtTheDepth(): void
+    {
+        $data = ['a' => ['b' => ['c' => 1]]];
+
+        self::assertSame(
+            json_encode($data, JSON_PARTIAL_OUTPUT_ON_ERROR, 1),
+            Json::encode($data, JSON_PARTIAL_OUTPUT_ON_ERROR, 1)
+        );
+        self::assertSame('{"a":{"b":{"c":1}}}', Json::encode($data, JSON_PARTIAL_OUTPUT_ON_ERROR, 1));
     }
 }

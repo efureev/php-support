@@ -316,4 +316,12 @@ final class NumberTest extends TestCase
     {
         self::assertSame("5\n", Number::safeInt("5\n"));
     }
+
+    #[Test]
+    public function ordinalOfTheSmallestInteger(): void
+    {
+        self::assertSame(PHP_INT_MIN . 'th', Number::ordinal(PHP_INT_MIN));
+        self::assertSame('-111th', Number::ordinal(-111));
+        self::assertSame('-1st', Number::ordinal(-1));
+    }
 }

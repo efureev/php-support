@@ -59,8 +59,9 @@ use function uasort;
  * @template-implements Collection<TKey,T>
  * @template-implements Arrayable<TKey,T>
  *
- * @phpstan-type SortComparator (callable(T, T): mixed)|(callable(T, TKey): mixed)|string
- * @phpstan-type SortComparisons array<array-key, SortComparator|array{0: SortComparator, 1?: string|bool}>
+ * @phpstan-type SortDirection string|bool|int|UnitEnum|null
+ * @phpstan-type SortComparator (callable(T, T): mixed)|string|array<string|int>
+ * @phpstan-type SortComparisons array<array-key, SortComparator|array{0: SortComparator, 1?: SortDirection}>
  *
  * @phpstan-consistent-constructor
  */
@@ -77,11 +78,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     public function __construct(array|Collection $elements = [])
     {
-        if ($elements instanceof Collection) {
-            $this->elements = $elements->all();
-        } else {
-            $this->elements = $elements;
-        }
+        $this->elements = Arr::withoutReferences($elements instanceof Collection ? $elements->all() : $elements);
     }
 
     /**
@@ -124,13 +121,13 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     }
 
     /**
-     * @param TKey $offset
+     * @param TKey|null $offset
      * @return bool
      */
     #[\Override]
     public function offsetExists(mixed $offset): bool
     {
-        return $this->containsKey($offset);
+        return $offset === null ? array_key_exists('', $this->elements) : $this->containsKey($offset);
     }
 
     /**
@@ -279,7 +276,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      *
-     * @phpstan-param Closure(T):U $func
+     * @phpstan-param Closure(T, TKey):U $func
      *
      * @return static
      * @phpstan-return static<TKey, U>
@@ -616,12 +613,14 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      * Push an element onto the beginning of the collection.
      *
      * @param T $value
-     * @param TKey $key
+     * @param TKey|float|bool|UnitEnum|null $key
      * @return static
      */
     public function prepend(mixed $value, $key = null): static
     {
-        $this->elements = Arr::prepend($this->elements, ...func_get_args());
+        $this->elements = func_num_args() === 1
+            ? Arr::prepend($this->elements, $value)
+            : Arr::prepend($this->elements, $value, Arr::toKey($key));
 
         return $this;
     }
@@ -706,15 +705,18 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     public function sort(callable|int|null $func = null): static
     {
-        $items = $this->elements;
+        if (is_callable($func)) {
+            $items = $this->elements;
+            uasort($items, $func);
 
-        $func && is_callable($func)
-            ? uasort($items, $func)
-            : asort($items, $func ?? SORT_REGULAR);
+            return $this->createFrom($items);
+        }
 
-        return $this->createFrom($items);
+        $marks = array_map(Arr::sortable(...), $this->elements);
+        asort($marks, $func ?? SORT_REGULAR);
+
+        return $this->createFrom(array_replace($marks, $this->elements));
     }
-
 
     /**
      * Sort items in descending order.
@@ -724,24 +726,34 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     public function sortDesc(int $options = SORT_REGULAR): static
     {
-        $items = $this->elements;
+        $marks = array_map(Arr::sortable(...), $this->elements);
+        arsort($marks, $options);
 
-        arsort($items, $options);
-
-        return $this->createFrom($items);
+        return $this->createFrom(array_replace($marks, $this->elements));
     }
 
     /**
-     * Sort the collection using the given callback.
+     * Sort the collection using the given callback, field or several of them. Enums go by their values.
      *
-     * @param SortComparisons|SortComparator $callback
-     * @param int $options
-     * @param bool $descending
+     * A callback on its own returns the value to sort by. In a list a callback compares two elements,
+     * and a field or a callback may have a direction: `['name', ['price', 'desc']]`. That is a boolean
+     * (true for ascending), `asc` or `desc`, `SORT_ASC` or `SORT_DESC`, or a case of the `SortDirection`
+     * enum of PHP 8.6.
+     *
+     * @param SortComparisons|(callable(T, TKey): mixed)|string $callback
+     * @param int $options Flags of {@see asort()}; several fields are always compared with `<=>`.
+     * @param bool $descending With several fields: the direction of those that have none of their own.
      * @return static
+     *
+     * @throws InvalidParamException on an unknown direction
      */
     public function sortBy(array|string|callable $callback, int $options = SORT_REGULAR, bool $descending = false)
     {
         if (is_array($callback) && !is_callable($callback)) {
+            if ($descending) {
+                $callback = array_map(static fn($comparison) => self::parseComparison($comparison, false), $callback);
+            }
+
             /** @var SortComparisons $callback a callable array is ruled out above */
             return $this->sortByMany($callback);
         }
@@ -754,20 +766,59 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
         // function which we were given. Then, we will sort the returned values and
         // grab all the corresponding values for the sorted keys from this array.
         foreach ($this->elements as $key => $value) {
-            $results[$key] = $callback($value, $key);
+            $results[$key] = Arr::sortable($callback($value, $key));
         }
 
         $descending ? arsort($results, $options)
             : asort($results, $options);
 
-        // Once we have sorted all of the keys in the array, we will loop through them
-        // and grab the corresponding model so we can set the underlying items list
-        // to the sorted version. Then we'll just return the collection instance.
-        foreach (array_keys($results) as $key) {
-            $results[$key] = $this->elements[$key];
+        return $this->createFrom(array_replace($results, $this->elements));
+    }
+
+    /**
+     * Splits an item of a sort list into a field or a comparator and whether its order is ascending.
+     *
+     * @return array{mixed, bool}
+     */
+    private static function parseComparison(mixed $comparison, bool $default = true): array
+    {
+        if (!is_array($comparison)) {
+            return [
+                $comparison,
+                $default,
+            ];
         }
 
-        return $this->createFrom($results);
+        $direction = $comparison[1] ?? null;
+
+        // PHP 8.5 does not have the SortDirection enum, hence the name of the case
+        $name = $direction instanceof UnitEnum ? $direction->name : $direction;
+
+        $ascending = match (is_string($name) ? strtolower($name) : $name) {
+            true, SORT_ASC, 'asc', 'ascending' => true,
+            false, SORT_DESC, 'desc', 'descending' => false,
+            null => $default,
+            default => null,
+        };
+
+        if ($ascending !== null) {
+            return [
+                $comparison[0],
+                $ascending,
+            ];
+        }
+
+        if (is_callable($comparison)) {
+            return [
+                $comparison,
+                $default,
+            ];
+        }
+
+        throw new InvalidParamException(
+            'Unknown sort direction: ' . (is_scalar($name) ? var_export($name, true) : get_debug_type($name)),
+            'callback'
+        );
     }
 
     /**
@@ -778,39 +829,24 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     protected function sortByMany(array $comparisons = []): static
     {
-        $items = $this->elements;
+        $items       = $this->elements;
+        $comparisons = array_map(static fn($comparison) => self::parseComparison($comparison), $comparisons);
 
         uasort(
             $items,
             function ($a, $b) use ($comparisons) {
-                foreach ($comparisons as $comparison) {
-                    $comparison = (array)$comparison;
+                /** @var string|int|array<string|int>|(Closure(T, T): mixed) $prop a field, its path or a callback */
+                foreach ($comparisons as [$prop, $ascending]) {
+                    $left  = $ascending ? $a : $b;
+                    $right = $ascending ? $b : $a;
 
-                    $prop = $comparison[0];
+                    $result = !is_string($prop) && is_callable($prop)
+                        ? self::compareWith($prop, $left, $right)
+                        : Arr::sortable(Arr::field($left, $prop)) <=> Arr::sortable(Arr::field($right, $prop));
 
-                    $ascending = Arr::get($comparison, 1, true) === true ||
-                        Arr::get($comparison, 1, true) === 'asc';
-
-                    if (!is_string($prop) && is_callable($prop)) {
-                        $result = $prop($a, $b);
-                    } else {
-                        $values = [
-                            Func::dataGet($a, $prop),
-                            Func::dataGet($b, $prop),
-                        ];
-
-                        if (!$ascending) {
-                            $values = array_reverse($values);
-                        }
-
-                        $result = $values[0] <=> $values[1];
+                    if ($result !== 0) {
+                        return $result;
                     }
-
-                    if ($result === 0) {
-                        continue;
-                    }
-
-                    return $result;
                 }
 
                 return 0;
@@ -818,6 +854,21 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
         );
 
         return $this->createFrom($items);
+    }
+
+    /**
+     * The sign of what a comparator returns: a tie may also be 0.0 or null, and 0.5 is not one.
+     */
+    private static function compareWith(callable $comparator, mixed $left, mixed $right): int
+    {
+        $result = $comparator($left, $right);
+
+        // a bool only tells "greater" from the rest
+        if ($result === false) {
+            return $comparator($right, $left) === true ? -1 : 0;
+        }
+
+        return $result <=> 0;
     }
 
     /**
@@ -871,10 +922,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
             return $value;
         }
 
-        // an exact key wins over the path, and dataGet() is what makes the path work on objects
-        return static fn($item) => $value !== null && Arr::accessible($item) && Arr::exists($item, $value)
-            ? $item[$value]
-            : Func::dataGet($item, $value);
+        return static fn($item) => Arr::field($item, $value);
     }
 
     /**
@@ -940,6 +988,8 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * Sum the collection, optionally mapping each element first.
      *
+     * What is not a number, a boolean included, counts as 0.
+     *
      * @param (callable(T, TKey): (int|float))|string|null $callback
      */
     public function sum(callable|string|null $callback = null): int|float
@@ -952,6 +1002,8 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * Average of the collection, or null when it is empty.
      *
+     * What is not a number, a null or a boolean included, counts as 0. {@see self::median()} leaves it out.
+     *
      * @param (callable(T, TKey): (int|float))|string|null $callback
      */
     public function avg(callable|string|null $callback = null): int|float|null
@@ -962,7 +1014,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     }
 
     /**
-     * Smallest value of the collection, or null when it is empty.
+     * Smallest value of the collection, or null when it is empty. Enums go by their values.
      *
      * @param (callable(T, TKey): mixed)|string|null $callback
      */
@@ -970,11 +1022,11 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     {
         $values = $this->resolveValues($callback);
 
-        return $values === [] ? null : min($values);
+        return $values === [] ? null : self::extreme($values, -1) ?? min($values);
     }
 
     /**
-     * Largest value of the collection, or null when it is empty.
+     * Largest value of the collection, or null when it is empty. Enums go by their values.
      *
      * @param (callable(T, TKey): mixed)|string|null $callback
      */
@@ -982,7 +1034,26 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     {
         $values = $this->resolveValues($callback);
 
-        return $values === [] ? null : max($values);
+        return $values === [] ? null : self::extreme($values, 1) ?? max($values);
+    }
+
+    /**
+     * What min() and max() cannot find: the smallest (-1) or the largest (1) of values with enums among or
+     * inside of them.
+     *
+     * @param non-empty-array<int, mixed> $values
+     */
+    private static function extreme(array $values, int $sign): mixed
+    {
+        if (!array_any($values, static fn($value) => $value instanceof UnitEnum || is_array($value))) {
+            return null;
+        }
+
+        return array_reduce(
+            $values,
+            static fn($best, $value) => (Arr::sortable($best) <=> Arr::sortable($value)) === -$sign ? $value : $best,
+            $values[0]
+        );
     }
 
     /**
@@ -1057,7 +1128,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     }
 
     /**
-     * Flatten a multi-dimensional collection into a single level.
+     * Flatten a multi-dimensional collection into a single level, nested collections included.
      *
      * @return static<int, mixed>
      */
@@ -1115,7 +1186,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     }
 
     /**
-     * Apply the callback when the value is truthy.
+     * Apply the callback when the value is truthy. The collection it returns, if any, is the result.
      *
      * @param callable(static, mixed): mixed $callback
      * @param null|callable(static, mixed): mixed $default
@@ -1134,14 +1205,16 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     }
 
     /**
-     * Apply the callback when the value is falsy.
+     * Apply the callback when the value is falsy, and the default one otherwise. Both receive the value.
      *
      * @param callable(static, mixed): mixed $callback
      * @param null|callable(static, mixed): mixed $default
      */
     public function unless(mixed $value, callable $callback, ?callable $default = null): static
     {
-        return $this->when(!$value, $callback, $default);
+        $callback = $value ? $default : $callback;
+
+        return $callback === null ? $this : $callback($this, $value) ?? $this;
     }
 
     /**
@@ -1153,7 +1226,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     public function diff(iterable $items): static
     {
-        $rest = array_diff(self::comparable($this->elements), self::comparable(Arr::toArray($items)));
+        $rest = array_diff(Arr::comparable($this->elements), Arr::comparable(self::valuesOf($items)));
 
         return $this->createFrom(array_intersect_key($this->elements, $rest));
     }
@@ -1167,24 +1240,24 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     public function intersect(iterable $items): static
     {
-        $common = array_intersect(self::comparable($this->elements), self::comparable(Arr::toArray($items)));
+        $common = array_intersect(Arr::comparable($this->elements), Arr::comparable(self::valuesOf($items)));
 
         return $this->createFrom(array_intersect_key($this->elements, $common));
     }
 
     /**
-     * array_diff() and array_intersect() compare elements as strings, which an enum cannot become.
+     * The elements of an iterable whose keys do not matter: as keys of an array the repeated ones of
+     * a generator would hide its elements.
      *
-     * @param array<array-key, mixed> $items
+     * @param iterable<mixed> $items
      *
      * @return array<array-key, mixed>
      */
-    private static function comparable(array $items): array
+    private static function valuesOf(iterable $items): array
     {
-        return array_map(
-            static fn($item) => $item instanceof UnitEnum ? "\0" . $item::class . "\0" . $item->name : $item,
-            $items
-        );
+        return is_array($items) || $items instanceof Arrayable
+            ? Arr::toArray($items)
+            : iterator_to_array($items, false);
     }
 
     /**
@@ -1246,11 +1319,19 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * Swap keys and values.
      *
+     * @throws InvalidParamException when an element has no sensible key form, like an array
+     *
      * @return static<array-key, TKey>
      */
     public function flip(): static
     {
-        return $this->createFrom(array_flip($this->elements));
+        $result = [];
+
+        foreach ($this->elements as $key => $element) {
+            $result[Arr::toKey($element)] = $key;
+        }
+
+        return $this->createFrom($result);
     }
 
     /**
@@ -1262,7 +1343,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     public function zip(iterable ...$items): static
     {
-        $lists  = array_map(static fn($list) => array_values(Arr::toArray($list)), $items);
+        $lists  = array_map(static fn($list) => array_values(self::valuesOf($list)), $items);
         $result = [];
 
         foreach (array_values($this->elements) as $index => $element) {

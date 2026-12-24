@@ -334,7 +334,7 @@ class URLify
             'ż' => 'z',
             'Ą' => 'A',
             'Ć' => 'C',
-            'Ę' => 'e',
+            'Ę' => 'E',
             'Ł' => 'L',
             'Ń' => 'N',
             'Ó' => 'O',
@@ -367,12 +367,12 @@ class URLify
             'Č' => 'C',
             'Ē' => 'E',
             'Ģ' => 'G',
-            'Ī' => 'i',
-            'Ķ' => 'k',
+            'Ī' => 'I',
+            'Ķ' => 'K',
             'Ļ' => 'L',
             'Ņ' => 'N',
             'Š' => 'S',
-            'Ū' => 'u',
+            'Ū' => 'U',
             'Ž' => 'Z',
         ],
         'lt'            => [/* Lithuanian */
@@ -570,7 +570,7 @@ class URLify
             'џ' => 'dz',
             'đ' => 'dj',
             'Ђ' => 'Dj',
-            'Ј' => 'j',
+            'Ј' => 'J',
             'Љ' => 'Lj',
             'Њ' => 'Nj',
             'Ћ' => 'C',
@@ -696,7 +696,10 @@ class URLify
     {
         self::initLanguageMap($language);
 
-        return strtr($text, self::$map);
+        $text = strtr($text, self::$map);
+
+        // the maps know the ready-made letters; of a letter with a separate accent only the accent is left
+        return preg_replace('/[\x{0300}-\x{036F}]+/u', '', $text) ?? $text;
     }
 
     /**

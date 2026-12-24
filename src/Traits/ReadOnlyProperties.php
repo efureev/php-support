@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Php\Support\Traits;
 
 use Php\Support\Exceptions\MissingPropertyException;
+use Php\Support\Func;
 
 /**
  * Exposes chosen non-public properties for reading, and only those.
@@ -61,6 +62,7 @@ trait ReadOnlyProperties
 
     private function isReadOnlyProperty(string $key): bool
     {
-        return in_array($key, $this->readOnlyProperties(), true) && property_exists($this, $key);
+        return in_array($key, $this->readOnlyProperties(), true)
+            && Func::accessibleProperty($this, $key, self::class) !== null;
     }
 }

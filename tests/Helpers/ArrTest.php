@@ -7,11 +7,16 @@ namespace Php\Support\Tests\Helpers;
 use ArrayObject;
 use Php\Support\Exceptions\InvalidParamException;
 use Php\Support\Exceptions\InvalidValueException;
+use Php\Support\Exceptions\RecursionException;
 use Php\Support\Helpers\Arr;
 use Php\Support\Helpers\Json;
 use Php\Support\Interfaces\Jsonable;
+use Php\Support\Storage;
 use Php\Support\Structures\Collections\ArrayCollection;
+use Php\Support\Structures\Collections\HashCollection;
+use Php\Support\Tests\Enums\data\ArrayableEnum;
 use Php\Support\Tests\Enums\data\IntEnum;
+use Php\Support\Tests\Enums\data\LevelEnum;
 use Php\Support\Tests\Enums\data\PureEnum;
 use Php\Support\Tests\Enums\data\StringsEnum;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -2398,5 +2403,334 @@ final class ArrTest extends TestCase
         Arr::remove($array, 'u.nick');
         self::assertFalse(Arr::has($array, 'u.nick'));
         self::assertTrue(Arr::has($array, 'u.id'));
+    }
+
+    #[Test]
+    public function anEnumWithItsOwnArrayFormKeepsIt(): void
+    {
+        $expected = [
+            'id'    => 'draft',
+            'label' => 'A draft',
+        ];
+
+        self::assertSame(['s' => $expected], Arr::dataToArray(['s' => ArrayableEnum::Draft]));
+        self::assertSame('{{draft,"A draft"}}', Arr::toPostgresArray([ArrayableEnum::Draft]));
+    }
+
+    #[Test]
+    public function customBracesStillAllowSingleQuotes(): void
+    {
+        $end = null;
+
+        self::assertSame(
+            [
+                'a',
+                'b,c',
+                "it's",
+                ['d]'],
+            ],
+            Arr::fromPostgresArrayWithBraces("['a','b,c',\"it's\",['d]']]", 0, $end, ['[', ']'])
+        );
+    }
+
+    #[Test]
+    public function dataToArrayDetectsAnArrayThatContainsItself(): void
+    {
+        $shared = ['v' => 1];
+        $twice  = [
+            'a' => &$shared,
+            'b' => &$shared,
+        ];
+
+        self::assertSame(['a' => ['v' => 1], 'b' => ['v' => 1]], Arr::dataToArray($twice));
+
+        $cycle         = ['x' => 1];
+        $cycle['self'] = &$cycle;
+
+        $this->expectException(RecursionException::class);
+        Arr::dataToArray($cycle);
+    }
+
+    #[Test]
+    public function aFieldNameWithADotIsFoundByItsExactKey(): void
+    {
+        $rows = [
+            [
+                'a.b' => 2,
+                'n'   => 'x',
+            ],
+            [
+                'a.b' => 1,
+                'n'   => 'y',
+            ],
+        ];
+
+        self::assertSame([2, 1], array_keys(Arr::keyBy($rows, 'a.b')));
+        self::assertSame([2, 1], Arr::pluck($rows, 'a.b'));
+        self::assertSame([2 => 'x', 1 => 'y'], Arr::pluck($rows, 'n', 'a.b'));
+        self::assertSame(
+            [
+                'y',
+                'x',
+            ],
+            (new ArrayCollection($rows))->sortBy([['a.b', 'asc']])->pluck('n')->all()
+        );
+    }
+
+    #[Test]
+    public function fillKeysByValuesKeepsKeysApart(): void
+    {
+        self::assertSame(
+            [
+                ''      => 'a',
+                '1.2'   => 'b',
+                '1.9'   => 'c',
+                'First' => 'd',
+            ],
+            Arr::fillKeysByValues([null, 1.2, 1.9, PureEnum::First], ['a', 'b', 'c', 'd'])
+        );
+    }
+
+    #[Test]
+    public function duplicatesOfEnums(): void
+    {
+        self::assertSame(
+            [1 => PureEnum::First],
+            Arr::duplicates([PureEnum::First, PureEnum::First, PureEnum::Second, 'First'])
+        );
+    }
+
+    #[Test]
+    public function mergeDoesNotTouchElementsThatAreReferences(): void
+    {
+        $source = [
+            'x' => ['y' => 1],
+            'z' => ['q' => 1],
+        ];
+
+        foreach ($source as &$branch) {
+            // the last element stays a reference after the loop
+        }
+
+        $merged = Arr::merge($source, ['z' => ['q' => 2]]);
+
+        self::assertSame(['x' => ['y' => 1], 'z' => ['q' => 2]], $merged);
+        self::assertSame(['x' => ['y' => 1], 'z' => ['q' => 1]], $source);
+
+        $merged = Arr::merge($source, ['z' => ['q' => 3]], false);
+
+        self::assertSame(['x' => ['y' => 1], 'z' => ['q' => 3]], $merged);
+        self::assertSame(['x' => ['y' => 1], 'z' => ['q' => 1]], $source);
+    }
+
+    #[Test]
+    public function setWritesToTheKeyGetReads(): void
+    {
+        $array = [
+            'db.host' => 'a',
+            'db'      => ['host' => 'nested'],
+        ];
+
+        Arr::set($array, 'db.host', 'b');
+
+        self::assertSame(['db.host' => 'b', 'db' => ['host' => 'nested']], $array);
+        self::assertSame('b', Arr::get($array, 'db.host'));
+
+        $object = new \ArrayObject(['db.host' => 'a']);
+
+        Arr::set($object, 'db.host', 'b');
+
+        self::assertSame(['db.host' => 'b'], $object->getArrayCopy());
+    }
+
+    #[Test]
+    public function xmlKeepsItsContent(): void
+    {
+        $xml = simplexml_load_string('<rss><item>1</item><item>2</item><title>hi</title><a><b>3</b></a></rss>');
+
+        self::assertSame(['item' => ['1', '2'], 'title' => 'hi', 'a' => ['b' => '3']], Arr::dataToArray($xml));
+        self::assertSame(['1', '2'], Arr::toArray($xml)['item']);
+    }
+
+    #[Test]
+    public function duplicatesTellsRowsAndObjectsApart(): void
+    {
+        $object = new \stdClass();
+
+        self::assertSame([], Arr::duplicates([['id' => 1], ['id' => 2]]));
+        self::assertSame([2 => ['id' => 1]], Arr::duplicates([['id' => 1], ['id' => 2], ['id' => 1]]));
+        self::assertSame([2 => $object], Arr::duplicates([$object, new \stdClass(), $object]));
+        self::assertCount(1, Arr::duplicates([NAN, 1.5, NAN]));
+    }
+
+    #[Test]
+    public function toArrayFollowsWhatJsonSerializeReturns(): void
+    {
+        $wrap = static fn(mixed $data) => new class ($data) implements \JsonSerializable {
+            public string $open = 'yes';
+
+            public function __construct(private readonly mixed $data)
+            {
+            }
+
+            public function jsonSerialize(): mixed
+            {
+                return $this->data ?? $this;
+            }
+        };
+
+        self::assertSame([1, 2], Arr::toArray($wrap(new ArrayCollection([1, 2]))));
+        self::assertSame(['a' => 1], Arr::toArray($wrap(new Storage(['a' => 1]))));
+        self::assertSame(['open' => 'yes'], Arr::toArray($wrap(null)));
+        self::assertSame(['a' => 1], Arr::toArray($wrap(['a' => 1])));
+        self::assertSame(['x'], Arr::toArray($wrap('x')));
+    }
+
+    #[Test]
+    public function collapseTakesEveryIterable(): void
+    {
+        self::assertSame(
+            [
+                'a' => 1,
+                'b' => 2,
+                'c' => 3,
+                'd' => 4,
+                0   => 5,
+            ],
+            Arr::collapse(
+                [
+                    ['a' => 1],
+                    new Storage(['b' => 2]),
+                    'skipped',
+                    new \ArrayObject(['c' => 3]),
+                    new HashCollection(['d' => 4]),
+                    (static fn() => yield 5)(),
+                ]
+            )
+        );
+    }
+
+    #[Test]
+    public function fromPostgresArrayReadsExplicitBounds(): void
+    {
+        self::assertSame([10, 20], Arr::fromPostgresArray('[0:1]={10,20}'));
+        self::assertSame([[1, 2], [3, 4]], Arr::fromPostgresArray('[-1:0][2:3]={{1,2},{3,4}}'));
+        self::assertSame(['[0:1]=x'], Arr::fromPostgresArray('{[0:1]=x}'));
+    }
+
+    #[Test]
+    public function pointOfSpecialNumbersSurvivesTheRoundTrip(): void
+    {
+        self::assertSame([INF, -INF], Arr::fromPostgresPoint(Arr::toPostgresPoint([INF, -INF])));
+        self::assertSame([INF, -INF], Arr::fromPostgresPoint('(Infinity,-Infinity)'));
+        self::assertNan(Arr::fromPostgresPoint(Arr::toPostgresPoint([NAN, 1.5]))[0]);
+        self::assertNull(Arr::fromPostgresPoint('(Info,1)'));
+    }
+
+    #[Test]
+    public function pluckAndKeyByReadADottedProperty(): void
+    {
+        $row = (object)[
+            'a.b' => 1,
+            'c'   => (object)['d' => 2],
+        ];
+
+        self::assertSame([1], Arr::pluck([$row], 'a.b'));
+        self::assertSame([2], Arr::pluck([$row], 'c.d'));
+        self::assertSame([1 => $row], Arr::keyBy([$row], 'a.b'));
+    }
+
+    #[Test]
+    public function dataToArrayDoesNotSpendMemoryOnDepth(): void
+    {
+        $chain = null;
+
+        for ($i = 0; $i < 2000; $i++) {
+            $link       = new \stdClass();
+            $link->next = $chain;
+            $chain      = $link;
+        }
+
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        Arr::dataToArray($chain);
+
+        self::assertLessThan(20 * 1024 * 1024, memory_get_peak_usage() - $before);
+    }
+
+    #[Test]
+    public function dataToArrayStopsOnAnEndlessJsonSerialize(): void
+    {
+        $this->expectException(RecursionException::class);
+
+        Arr::dataToArray(new EndlessJsonFixture());
+    }
+
+    #[Test]
+    public function sortRecursiveOrdersEnumsByTheirValues(): void
+    {
+        $levels = [
+            'levels' => [
+                LevelEnum::Mid,
+                LevelEnum::High,
+                LevelEnum::Low,
+            ],
+        ];
+
+        self::assertSame(
+            [
+                'levels' => [
+                    LevelEnum::Low,
+                    LevelEnum::Mid,
+                    LevelEnum::High,
+                ],
+            ],
+            Arr::sortRecursive($levels)
+        );
+        self::assertSame(
+            [
+                'levels' => [
+                    LevelEnum::High,
+                    LevelEnum::Mid,
+                    LevelEnum::Low,
+                ],
+            ],
+            Arr::sortRecursive($levels, descending: true)
+        );
+    }
+
+    #[Test]
+    public function toArrayGivesOnlyThePublicFieldsOfAnObject(): void
+    {
+        $dto     = new class {
+            public int $open       = 1;
+            protected int $guarded = 2;
+            private int $secret    = 3;
+
+            public function sum(): int
+            {
+                return $this->guarded + $this->secret;
+            }
+        };
+        $wrapper = new class ($dto) implements \JsonSerializable {
+            public function __construct(private readonly object $dto)
+            {
+            }
+
+            public function jsonSerialize(): object
+            {
+                return $this->dto;
+            }
+        };
+
+        self::assertSame(['open' => 1], Arr::toArray($wrapper));
+        self::assertSame(['open' => 1], Arr::toArray($dto));
+
+        // the fields of a date are not declared
+        $date = new \DateTimeImmutable('2024-01-02', new \DateTimeZone('UTC'));
+        self::assertSame('UTC', Arr::toArray($date)['timezone']);
+        // a closure has none and is wrapped
+        self::assertCount(1, Arr::toArray(static fn() => 1));
     }
 }

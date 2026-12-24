@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Php\Support\Helpers;
 
 use JsonException;
+use Php\Support\Exceptions\InvalidParamException;
 use Php\Support\Exceptions\InvalidValueException;
 use Php\Support\Exceptions\RecursionException;
 
@@ -16,7 +17,6 @@ class Json
 {
     /**
      * Encodes the given value into a JSON string HTML-escaping entities so it is safe to be embedded in HTML code.
-     * The method enhances `json_encode()` by supporting JavaScript expressions.
      * Note that data encoded as JSON must be UTF-8 encoded according to the JSON specification.
      * You must ensure strings passed to this method have proper encoding before passing them.
      *
@@ -33,8 +33,7 @@ class Json
     }
 
     /**
-     * Encodes the given value into a JSON string.
-     * The method enhances `json_encode()` by supporting JavaScript expressions.
+     * Encodes the given value into a JSON string. Objects are converted by {@see Arr::dataToArray()} first.
      * Note that data encoded as JSON must be UTF-8 encoded according to the JSON specification.
      * You must ensure strings passed to this method have proper encoding before passing them.
      *
@@ -44,26 +43,49 @@ class Json
      *                       `JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE`.
      * @param int<1, max> $depth
      *
-     * @return string|null `null` when the value cannot be encoded
+     * @return string|null `null` when the value cannot be encoded: json_last_error() has the reason
      *
      * @throws JsonException instead of returning null, when the options include JSON_THROW_ON_ERROR
+     * @throws InvalidParamException when an iterator yields a key an array cannot have, as WeakMap does
      */
     public static function encode(
         $value,
         int $options = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
         int $depth = 512
     ): ?string {
+        // json_encode() writes what is too deep as well when asked for a partial output
+        $maxDepth  = ($options & JSON_PARTIAL_OUTPUT_ON_ERROR) === 0 ? $depth : PHP_INT_MAX;
+        $converter = new DataConverter($maxDepth);
+
         try {
-            $json = json_encode(Arr::dataToArray($value), $options, $depth);
+            $json = json_encode($converter->convert($value), $options, $depth);
         } catch (RecursionException $e) {
-            if (($options & JSON_THROW_ON_ERROR) !== 0) {
-                throw new JsonException($e->getMessage(), JSON_ERROR_RECURSION, $e);
+            // whatever the encoded objects throw is not for this method to hide
+            if ($converter->error === null) {
+                throw $e;
             }
+
+            if (($options & JSON_THROW_ON_ERROR) !== 0) {
+                throw new JsonException($e->getMessage(), $converter->error, $e);
+            }
+
+            self::repeatError($converter->error);
 
             return null;
         }
 
         return $json === false ? null : $json;
+    }
+
+    /**
+     * Makes json_last_error() tell why there is no result: PHP only sets it from its own functions.
+     */
+    private static function repeatError(int $error): void
+    {
+        $cycle    = [];
+        $cycle[0] = &$cycle;
+
+        $error === JSON_ERROR_DEPTH ? json_encode([[]], 0, 1) : json_encode($cycle);
     }
 
     /**
@@ -97,6 +119,7 @@ class Json
      * @param int<1, max> $depth
      *
      * @throws InvalidValueException when the value cannot be encoded
+     * @throws InvalidParamException when an iterator yields a key an array cannot have, as WeakMap does
      */
     public static function encodeOrThrow(
         mixed $value,

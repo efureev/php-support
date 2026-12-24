@@ -63,7 +63,7 @@ coverage: mountpoints ## Coverage report in storage/coverage/html
 	$(RUN) coverage
 
 .PHONY: check
-check: lint test ## Everything a pull request has to pass
+check: lint test ## Lint and tests. CI also runs test-lowest and checks the changelog
 
 .PHONY: shell
 shell: mountpoints ## A shell with PHP 8.5; SERVICE=php86 for another one

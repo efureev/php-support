@@ -14,6 +14,7 @@ use Php\Support\Exceptions\InvalidParamException;
 use Php\Support\Helpers\Arr;
 use Php\Support\Interfaces\Arrayable;
 use Traversable;
+use UnitEnum;
 
 use function array_filter;
 use function asort;
@@ -47,6 +48,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
      */
     public function __construct(protected array $elements = [])
     {
+        $this->elements = Arr::withoutReferences($elements);
     }
 
     /**
@@ -379,11 +381,18 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
      */
     public function implode(string $glue = ''): string
     {
-        return implode($glue, $this->elements);
+        return implode(
+            $glue,
+            array_map(
+                static fn($element) => (string)($element instanceof UnitEnum ? Arr::toKey($element) : $element),
+                $this->elements
+            )
+        );
     }
 
     /**
-     * Sort by the value the callback returns, or by the value itself. Keys are preserved.
+     * Sort by the value the callback returns, or by the value itself. Enums go by their values. Keys are
+     * preserved.
      *
      * @param null|Closure(T, string):mixed $callback
      *
@@ -394,7 +403,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
         $marks = [];
 
         foreach ($this->elements as $key => $element) {
-            $marks[$key] = $callback === null ? $element : $callback($element, (string)$key);
+            $marks[$key] = Arr::sortable($callback === null ? $element : $callback($element, (string)$key));
         }
 
         $descending ? arsort($marks) : asort($marks);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Php\Support\Traits;
 
 use Php\Support\Func;
+use Throwable;
 
 /**
  * Trait TraitBooter
@@ -47,9 +48,16 @@ trait TraitBooter
         if (!isset(static::$booted[static::class])) {
             static::$booted[static::class] = true;
 
-            static::booting();
-            static::boot();
-            static::booted();
+            try {
+                static::booting();
+                static::boot();
+                static::booted();
+            } catch (Throwable $e) {
+                // the next instance has to try again instead of going on half booted
+                unset(static::$booted[static::class]);
+
+                throw $e;
+            }
         }
     }
 

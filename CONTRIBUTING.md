@@ -17,8 +17,8 @@ make test     # PHPStan and PHPUnit on both versions, and PHPUnit without ext-in
 ## Before opening a pull request
 
 ```bash
-make check         # everything below, on every supported PHP version
-make test-lowest   # the same with the oldest allowed dependencies
+make check         # coding standard, and the tests on every supported PHP version
+make test-lowest   # the tests with the oldest allowed dependencies
 ```
 
 Without Docker, on whichever PHP you have:

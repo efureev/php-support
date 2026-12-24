@@ -59,4 +59,11 @@ final class TestingHelperTest extends TestCase
 
         static::getProperty(new TestingHelperSubject(), 'nope');
     }
+
+    #[Test]
+    public function runsAStaticMethodOnAnInstance(): void
+    {
+        // PHP 8.6 deprecates passing the object along
+        self::assertSame('static-hidden', static::runProtectedMethod(new TestingHelperSubject(), 'hiddenStatic'));
+    }
 }

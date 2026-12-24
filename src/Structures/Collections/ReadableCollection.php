@@ -182,7 +182,10 @@ interface ReadableCollection extends Countable, IteratorAggregate
      * Applies the given function to each element in the collection and returns
      * a new collection with the elements returned by the function.
      *
-     * @phpstan-param Closure(TValue):U $func
+     * The function also receives the key, which matters to one with an optional second parameter, as
+     * `trim(...)` or `intval(...)`.
+     *
+     * @phpstan-param Closure(TValue, TKey):U $func
      *
      * @return ReadableCollection<mixed>
      * @phpstan-return ReadableCollection<TKey, U>

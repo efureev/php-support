@@ -7,6 +7,8 @@ namespace Php\Support\Tests\Structures\Collections;
 use Php\Support\Exceptions\InvalidParamException;
 use Php\Support\Interfaces\Arrayable;
 use Php\Support\Structures\Collections\HashCollection;
+use Php\Support\Tests\Enums\data\LevelEnum;
+use Php\Support\Tests\Enums\data\PureEnum;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -400,5 +402,41 @@ final class HashCollectionTest extends TestCase
 
         // @phpstan-ignore argument.type (the mismatch is the point)
         self::assertSame(['age' => '42'], $c->filter(static fn(int $value) => $value > 10)->all());
+    }
+
+    #[Test]
+    public function implodeOfEnums(): void
+    {
+        $c = new HashCollection(['a' => PureEnum::First, 'b' => PureEnum::Second]);
+
+        self::assertSame('First,Second', $c->implode(','));
+    }
+
+    #[Test]
+    public function sortByOrdersEnumsByTheirValues(): void
+    {
+        $levels = new HashCollection(['x' => LevelEnum::High, 'y' => LevelEnum::Low, 'z' => LevelEnum::Mid]);
+
+        self::assertSame(['y', 'z', 'x'], $levels->sortBy()->keys());
+        self::assertSame(['x', 'z', 'y'], $levels->sortBy(descending: true)->keys());
+    }
+
+    #[Test]
+    public function isNotTiedToTheArrayItWasMadeFrom(): void
+    {
+        $rows = [
+            'a' => 1,
+            'b' => 2,
+        ];
+
+        foreach ($rows as &$row) {
+            // the last element stays a reference after the loop
+        }
+
+        $collection = new HashCollection($rows);
+        $collection->set('b', 20);
+
+        self::assertSame(['a' => 1, 'b' => 20], $collection->all());
+        self::assertSame(['a' => 1, 'b' => 2], $rows);
     }
 }

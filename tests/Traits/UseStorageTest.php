@@ -207,4 +207,100 @@ final class UseStorageTest extends TestCase
         self::assertSame('user', $subject->get('role'));
         self::assertSame('admin', $copy->get('role'));
     }
+
+    public function testPrivatePropertyOfAChildDoesNotShadowTheStorage(): void
+    {
+        $subject = new class extends StorageParentFixture {
+            private string $password = 'secret';
+
+            public function reveal(): string
+            {
+                return $this->password;
+            }
+        };
+
+        self::assertFalse($subject->propExists('password'));
+        self::assertSame('default', $subject->get('password', 'default'));
+
+        $subject->set('password', 'stored');
+
+        self::assertSame('stored', $subject->get('password'));
+        self::assertSame('secret', $subject->reveal());
+
+        $subject->__unset('password');
+
+        self::assertNull($subject->get('password'));
+    }
+
+    public function testStaticAndSetOnlyPropertiesDoNotShadowTheStorage(): void
+    {
+        $subject = new class {
+            use UseStorage;
+
+            public static int $count = 5;
+            public string $seen      = '';
+
+            // phpcs:disable PSR2.Classes.PropertyDeclaration -- PHPCS 4.0 does not support property hooks yet
+            public string $password {
+                set(string $value) {
+                    $this->seen = $value;
+                }
+            }
+            // phpcs:enable PSR2.Classes.PropertyDeclaration
+        };
+
+        self::assertSame('default', $subject->get('count', 'default'));
+        self::assertSame('default', $subject->get('password', 'default'));
+
+        $subject->set('count', 9);
+        $subject->set('password', 'typed');
+
+        self::assertSame(9, $subject->get('count'));
+        self::assertSame(5, $subject::$count);
+        self::assertSame('typed', $subject->seen);
+    }
+
+    public function testSetFillsADeclaredPropertyThatHasNoValueYet(): void
+    {
+        $subject = new class {
+            use UseStorage;
+
+            public string $host;
+        };
+
+        self::assertSame('default', $subject->get('host', 'default'));
+
+        $subject->set('host', 'db1');
+
+        self::assertSame('db1', $subject->host);
+        self::assertSame('db1', $subject->get('host'));
+
+        $this->expectException(\TypeError::class);
+
+        $subject->set('host', []);
+    }
+
+    public function testFractionalOffsetIsNotAPath(): void
+    {
+        $subject = new class {
+            use UseStorage;
+        };
+        $offset  = 1.5;
+
+        $subject->set('1.5', 'nested');
+
+        self::assertFalse($subject->offsetExists($offset));
+        self::assertNull($subject->offsetGet($offset));
+
+        $subject->offsetSet($offset, 'own');
+
+        self::assertTrue($subject->offsetExists($offset));
+        self::assertSame('own', $subject->offsetGet($offset));
+        self::assertSame([5 => 'nested'], $subject->get('1'));
+
+        $subject->offsetUnset($offset);
+
+        self::assertFalse($subject->offsetExists($offset));
+        self::assertSame([5 => 'nested'], $subject->get('1'));
+    }
 }

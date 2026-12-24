@@ -246,7 +246,7 @@ Bit::checkFlag($perm, WRITE);     // true
 Bit::hasAll($perm, [READ, WRITE]);// true
 Bit::flags($perm);                // [1, 2]
 
-B64::encodeSafe($binary);         // RFC 4648 URL-safe, readable by atob() and Python
+B64::encodeSafe($binary);         // base64url without padding, as in JWT
 ```
 
 ## Enums
@@ -520,6 +520,13 @@ array has no way to tell it was an object.
 but the reader returns it as the string `'NULL'`, so a round trip is not value-preserving for null
 elements.
 
+**`Arr::fromPostgresArray` turns whatever looks like a number into one.** The literal does not say what
+type the column has, so `1.10` and `1e5` from a `text[]` come back as `1.1` and `100000.0`. Read such a
+column in another way, as `to_json(column)` for instance.
+
+**`$storage->data` is the whole array of a `Storage`.** A value stored under the key `data` is reachable
+as `$storage['data']` or `$storage->get('data')`.
+
 **A clone of an object with `UseStorage` shares its storage.** Give it one of its own where that
 matters, in the class that has the `use UseStorage` line:
 
@@ -529,6 +536,14 @@ public function __clone(): void
     $this->storage = clone $this->storage;
 }
 ```
+
+**A `Storage` or a collection shares nested references with the array it was made from**, as any copy of
+a PHP array does. It only detaches the top level, so the reference a `foreach ($rows as &$row)` leaves
+behind is harmless.
+
+**`diff`, `intersect` and `Arr::duplicates` compare elements as strings**, like `array_diff()` does: `1`,
+`'1'` and `true` are equal, and so are floats that agree in the first 14 digits. Objects without a string
+form are compared by identity.
 
 **`Str` caches its case conversions** in a bounded, process-wide cache. Call `Str::clearCache()` in
 a long-running worker if you convert unbounded user input.

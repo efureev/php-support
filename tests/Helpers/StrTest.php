@@ -1091,4 +1091,117 @@ final class StrTest extends TestCase
         self::assertSame('abc', Str::trimPrefix('abc', ''));
         self::assertSame('abc', Str::trimSuffix('abc', ''));
     }
+
+    #[Test]
+    #[DataProvider('numbersBetweenWords')]
+    public function numbersAreWordsOfTheirOwn(string $source, string $snake, string $camel): void
+    {
+        self::assertSame($snake, Str::toSnake($source));
+        self::assertSame($camel, Str::toCamel($source));
+        self::assertSame($snake, Str::toSnake($snake), 'converting twice changes nothing');
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function numbersBetweenWords(): array
+    {
+        return [
+            'before a delimiter' => [
+                'address1_line',
+                'address_1_line',
+                'Address1Line',
+            ],
+            'before a space'     => [
+                'foo1 bar',
+                'foo_1_bar',
+                'Foo1Bar',
+            ],
+            'before a dash'      => [
+                'line1-x',
+                'line_1_x',
+                'Line1X',
+            ],
+            'one after another'  => [
+                'a1b2c3',
+                'a_1_b_2_c_3',
+                'A1B2C3',
+            ],
+            'at the end'         => [
+                'sha256',
+                'sha_256',
+                'Sha256',
+            ],
+            'another script'     => [
+                'Заказ1Итог',
+                'заказ_1_итог',
+                'Заказ1Итог',
+            ],
+        ];
+    }
+
+    #[Test]
+    public function camelCaseKeepsLettersOfAnyScript(): void
+    {
+        self::assertSame('日本語Text', Str::toCamel('日本語_text'));
+        self::assertSame('مرحباعالم', Str::toCamel('مرحبا_عالم'));
+        self::assertSame("Cafe\u{301}X", Str::toCamel("cafe\u{301}_x"), 'a combining accent');
+        self::assertSame('UserIdx', Str::toCamel('user_id!x'), 'punctuation still goes');
+    }
+
+    #[Test]
+    public function lowerCamelStartsLowWhateverComesFirst(): void
+    {
+        self::assertSame('userId', Str::toLowerCamel('_user_id'));
+        self::assertSame('userId', Str::toLowerCamel(' User id'));
+        self::assertSame('user', Str::toLowerCamel('-User'));
+        self::assertSame('userId', Str::toCamelInitCase('__user_id', false));
+        self::assertSame('UserId', Str::toCamelInitCase('__user_id', true));
+    }
+
+    #[Test]
+    public function containsIgnoresTheCaseOfAFinalSigma(): void
+    {
+        self::assertTrue(Str::contains('ΟΔΟΣΑΒ', 'ΟΔΟΣ', true));
+        self::assertTrue(Str::contains('ΟΔΟΣ', 'Σ', true));
+        self::assertTrue(Str::contains('İSTANBUL', 'i', true));
+        self::assertFalse(Str::contains('ΟΔΟΣ', 'Α', true));
+    }
+
+    #[Test]
+    public function truncateLeavesATextThatFitsAlone(): void
+    {
+        self::assertSame("caf\xe9", Str::truncate("caf\xe9", 100));
+    }
+
+    #[Test]
+    public function replaceByTemplateDoesNotReplaceInsideInsertedValues(): void
+    {
+        self::assertSame(
+            '{city}, Riga',
+            Str::replaceByTemplate('{name}, {city}', ['{name}' => '{city}', '{city}' => 'Riga'])
+        );
+        self::assertSame('2', Str::replaceByTemplate('abc', ['a' => '1', 'abc' => '2', '' => 'x']));
+    }
+
+    #[Test]
+    public function slugifyWithFormatCollapsesASeparatorOfOneRepeatedCharacter(): void
+    {
+        self::assertSame('foo', Str::slugifyWithFormat('---foo', '--', '[^a-z-]+'));
+        self::assertSame('foo--bar--baz', Str::slugifyWithFormat('foo--bar - baz', '--', '[^a-z-]+'));
+    }
+
+    #[Test]
+    public function slugifyOfDecomposedAccents(): void
+    {
+        self::assertSame('muller-cafes', Str::slugify("Mu\u{308}ller cafe\u{301}s"));
+    }
+
+    #[Test]
+    public function removeAccentsKeepsTheCase(): void
+    {
+        self::assertSame('ISS KILIS UDENS', Str::removeAccents('ĪSS ĶĪLIS ŪDENS', 'lv'));
+        self::assertSame('EDWARD', Str::removeAccents('ĘDWARD', 'pl'));
+        self::assertSame('JOVAN', Str::removeAccents('ЈОВАН', 'sr'));
+    }
 }

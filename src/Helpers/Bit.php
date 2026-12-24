@@ -140,7 +140,7 @@ class Bit
     }
 
     /**
-     * The individual bits that make up a mask, lowest first.
+     * The individual bits that make up a mask, lowest first. The highest one is PHP_INT_MIN.
      *
      * @param int|string $value
      *
@@ -153,7 +153,7 @@ class Bit
 
         // Walk bit positions rather than doubling a probe: doubling past the highest bit
         // overflows to a negative value and then to 0, which loops forever for PHP_INT_MAX.
-        for ($position = 0; $position < PHP_INT_SIZE * 8 - 1; $position++) {
+        for ($position = 0; $position < PHP_INT_SIZE * 8; $position++) {
             $bit = 1 << $position;
 
             if (($mask & $bit) !== 0) {
