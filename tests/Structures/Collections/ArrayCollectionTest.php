@@ -1485,7 +1485,7 @@ final class ArrayCollectionTest extends TestCase
         $rows = new ArrayCollection([['a' => 2], ['a' => 1], ['a' => 3]]);
 
         self::assertSame([1, 2, 3], $rows->sortBy([[$this, 'compareByA']])->pluck('a')->all());
-        self::assertSame([3, 2, 1], $rows->sortBy([[[self::class, 'compareByA'], 'desc']])->pluck('a')->all());
+        self::assertSame([3, 2, 1], $rows->sortBy([[self::compareByA(...), 'desc']])->pluck('a')->all());
     }
 
     #[Test]
