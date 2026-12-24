@@ -182,7 +182,10 @@ interface ReadableCollection extends Countable, IteratorAggregate
      * Applies the given function to each element in the collection and returns
      * a new collection with the elements returned by the function.
      *
-     * @phpstan-param Closure(TValue):U $func
+     * The function also receives the key, which matters to one with an optional second parameter, as
+     * `trim(...)` or `intval(...)`.
+     *
+     * @phpstan-param Closure(TValue, TKey):U $func
      *
      * @return ReadableCollection<mixed>
      * @phpstan-return ReadableCollection<TKey, U>
@@ -194,14 +197,13 @@ interface ReadableCollection extends Countable, IteratorAggregate
     /**
      * Returns a new collection with Key = $keyName  and the elements returned by the function if it exists.
      *
+     * Without the function the value is the $valueName field, or the whole element when that is null too.
+     *
      * @param string $keyName
      * @param ?string $valueName
-     * @phpstan-param null|Closure(TValue,TKey):U $func
+     * @phpstan-param null|Closure(TValue,TKey):mixed $func
      *
      * @return ReadableCollection<int|string, mixed>
-     * @phpstan-return ReadableCollection<TKey, U>
-     *
-     * @phpstan-template U
      */
     public function mapByKey(string $keyName, ?string $valueName = null, ?Closure $func = null): ReadableCollection;
 

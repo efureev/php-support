@@ -66,7 +66,7 @@ final class B64Test extends TestCase
     {
         $binary = "\xfb\xff\xfe\x01\x02";
 
-        // interoperable with atob/urlsafe_b64decode/base64.RawURLEncoding
+        // the same bytes as base64.RawURLEncoding of Go
         static::assertSame(
             rtrim(strtr(base64_encode($binary), '+/', '-_'), '='),
             B64::encodeSafe($binary)
@@ -104,5 +104,14 @@ final class B64Test extends TestCase
 
         $this->expectException(\Php\Support\Exceptions\InvalidParamException::class);
         B64::decodeOrThrow('!!!!');
+    }
+
+    public function testDecodeSafeAcceptsWhatDecodeDoes(): void
+    {
+        self::assertSame('abc', B64::decodeSafe("YWJj\n"));
+        self::assertSame(str_repeat('a?', 60), B64::decodeSafe(chunk_split(B64::encodeSafe(str_repeat('a?', 60)))));
+        self::assertSame('abc', B64::decodeSafe('YWJj!', false));
+        self::assertNull(B64::decodeSafe('YWJj!'));
+        self::assertNull(B64::decodeSafe('Y'));
     }
 }

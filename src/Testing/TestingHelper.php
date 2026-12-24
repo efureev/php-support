@@ -26,7 +26,8 @@ trait TestingHelper
         $methodReflex = new \ReflectionMethod($class, $method);
 
         // a class-string means a static call: ReflectionMethod::invoke() wants null, not the name
-        return $methodReflex->invoke(is_object($class) ? $class : null, ...$params);
+        // and PHP 8.6 deprecates an object for a static method
+        return $methodReflex->invoke(is_object($class) && !$methodReflex->isStatic() ? $class : null, ...$params);
     }
 
     /**

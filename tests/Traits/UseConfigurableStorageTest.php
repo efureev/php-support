@@ -96,4 +96,41 @@ final class UseConfigurableStorageTest extends TestCase
 
         self::assertFalse($subject->propExists('storage'));
     }
+
+    public function testConfigurableFillsADeclaredPropertyThatHasNoValueYet(): void
+    {
+        $subject = new class {
+            use UseConfigurableStorage;
+
+            public string $host;
+            protected int $port;
+
+            public function port(): int
+            {
+                return $this->port;
+            }
+        };
+
+        $subject->configurable(['host' => 'db1', 'port' => 5432, 'other' => 1]);
+
+        self::assertSame('db1', $subject->host);
+        self::assertSame(5432, $subject->port());
+        self::assertSame(1, $subject->get('other'));
+    }
+
+    public function testConfigurableFillsAPropertyPrivateToTheParentThatUsesTheTrait(): void
+    {
+        $subject = new class extends ConfigurableStorageParentFixture {
+        };
+
+        $subject->configurable(['title' => 'given', 'other' => 1]);
+
+        self::assertSame('given', $subject->title());
+        self::assertSame('given', $subject->get('title'));
+        self::assertSame(1, $subject->get('other'));
+
+        $this->expectException(\TypeError::class);
+
+        $subject->set('title', []);
+    }
 }

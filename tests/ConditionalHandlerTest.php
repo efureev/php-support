@@ -134,4 +134,16 @@ final class ConditionalHandlerTest extends TestCase
         self::assertSame('done', $handler->resolve(true));
         self::assertNull($handler->resolve(false));
     }
+
+    #[Test]
+    public function conditionIsJudgedByItsTruthiness(): void
+    {
+        // the condition used to be returned as bool under strict types: anything else was a TypeError
+        $handler = ConditionalHandler::make(static fn() => 'ran');
+
+        self::assertSame('ran', $handler->handleIf(static fn() => 1)->resolve());
+        self::assertSame('ran', $handler->handleIf(static fn() => new \stdClass())->resolve());
+        self::assertNull($handler->handleIf(static fn() => null)->resolve());
+        self::assertNull($handler->handleIf(static fn() => 0)->resolve());
+    }
 }

@@ -192,4 +192,24 @@ final class BitTest extends TestCase
         static::assertFalse(Bit::hasAny(0b0001, [2, 4]));
         static::assertFalse(Bit::hasAny(0b0101, []));
     }
+
+    public function testABinaryStringWiderThanAnIntegerIsRejected(): void
+    {
+        self::assertSame(PHP_INT_MAX, Bit::addFlag('0' . str_repeat('1', 63), 0));
+
+        $this->expectException(\LogicException::class);
+        Bit::addFlag(str_repeat('1', 64), 0);
+    }
+
+    public function testATrailingNewlineIsNotBinary(): void
+    {
+        $this->expectException(\LogicException::class);
+        Bit::addFlag("101\n", 0);
+    }
+
+    public function testFlagsIncludeTheHighestBit(): void
+    {
+        self::assertSame([PHP_INT_MIN], Bit::flags(PHP_INT_MIN));
+        self::assertSame(-1, Bit::grant(Bit::flags(-1)));
+    }
 }

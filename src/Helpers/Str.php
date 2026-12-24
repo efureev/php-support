@@ -5,13 +5,22 @@ declare(strict_types=1);
 namespace Php\Support\Helpers;
 
 use Php\Support\Exceptions\InvalidParamException;
+use Random\Randomizer;
 
+use function array_any;
+use function mb_lcfirst;
+use function mb_str_pad;
+use function mb_str_split;
 use function mb_strlen;
 use function mb_strpos;
 use function mb_strtolower;
 use function mb_strtoupper;
 use function mb_substr;
+use function mb_ucfirst;
 use function preg_replace;
+use function preg_split;
+use function str_ends_with;
+use function str_starts_with;
 use function trim;
 
 class Str
@@ -23,6 +32,18 @@ class Str
      * a leak in workers and long-running CLI processes that convert user input.
      */
     public const int CACHE_LIMIT = 1000;
+
+    private const string ALPHANUMERIC = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+
+    /**
+     * Crockford base32: no I, L, O or U, which are easy to misread.
+     */
+    private const string CROCKFORD_BASE32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+    /**
+     * The timestamp of a ULID is 48 bits wide.
+     */
+    private const int ULID_MAX_TIMESTAMP = (1 << 48) - 1;
 
     /**
      * The cache of delimited converted-cased words.
@@ -94,51 +115,27 @@ class Str
             return static::$delimitedCache[$str][$delimiter][$screaming];
         }
 
-        $res = '';
-        $len = mb_strlen($str, 'UTF-8');
+        $res     = '';
+        $letters = mb_str_split($str, 1, 'UTF-8');
 
-        $get_letter = static function (int $idx, string $s) {
-            return mb_substr($s, $idx, 1, 'UTF-8');
-        };
-
-        for ($i = 0; $i < $len; $i++) {
+        foreach ($letters as $i => $letter) {
             // treat acronyms as words, eg for JSONData -> JSON is a whole word
-            $next_case_is_changed = false;
+            $next    = $letters[$i + 1] ?? '';
+            $isUpper = self::isUpper($letter);
+            $flips   = $isUpper
+                ? self::isLower($next)
+                : self::isUpper($next) && self::isLower($letter);
 
-            $letter = $get_letter($i, $str);
-
-            if ($i + 1 < $len) {
-                $next_letter = $get_letter($i + 1, $str);
-                if (
-                    (self::isUpper($letter) && self::isLower($next_letter))
-                    || (self::isLower($letter) && self::isUpper($next_letter))
-                ) {
-                    $next_case_is_changed = true;
-                }
-            }
-
-            if ($i > 0 && ($get_letter(mb_strlen($res, 'UTF-8') - 1, $res) !== $delimiter) && $next_case_is_changed) {
+            if ($flips && $i > 0 && !str_ends_with($res, $delimiter)) {
                 // add the delimiter where the letter case flips
-                if (self::isUpper($letter)) {
-                    $res .= $delimiter . $letter;
-                } else {
-                    $res .= $letter . $delimiter;
-                }
+                $res .= $isUpper ? $delimiter . $letter : $letter . $delimiter;
             } else {
-                if ($letter === ' ' || $letter === '_' || $letter === '-') {
-                    // replace spaces/underscores with delimiters
-                    $res .= $delimiter;
-                } else {
-                    $res .= $letter;
-                }
+                // replace spaces/underscores with delimiters
+                $res .= $letter === ' ' || $letter === '_' || $letter === '-' ? $delimiter : $letter;
             }
         }
 
-        if ($screaming) {
-            $res = mb_strtoupper($res, 'UTF-8');
-        } else {
-            $res = mb_strtolower($res, 'UTF-8');
-        }
+        $res = $screaming ? mb_strtoupper($res, 'UTF-8') : mb_strtolower($res, 'UTF-8');
 
         self::evictCache(static::$delimitedCache);
 
@@ -169,14 +166,6 @@ class Str
     }
 
     /**
-     * Whether the character is a decimal digit.
-     */
-    private static function isDigit(string $char): bool
-    {
-        return $char >= '0' && $char <= '9' && strlen($char) === 1;
-    }
-
-    /**
      * Remove all multi-spaced characters
      *
      * @param string $str
@@ -191,7 +180,17 @@ class Str
 
     private static function addWordBoundariesToNumbers(string $str): string
     {
-        $res = preg_replace('/([a-zA-Z])(\d+)([a-zA-Z]?)/u', '$1 $2 $3', $str);
+        $res = preg_replace(
+            [
+                '/(?<=[\p{L}\p{M}])(\d+)(?=\p{L})/u',
+                '/(?<=[\p{L}\p{M}])(\d+)/u',
+            ],
+            [
+                ' $1 ',
+                ' $1',
+            ],
+            $str
+        );
         return is_string($res) ? $res : $str;
     }
 
@@ -232,28 +231,18 @@ class Str
             return static::$camelCache[$str][$initCase];
         }
 
-
-        $len = mb_strlen($str, 'UTF-8');
-
-        $get_letter = static function (int $idx, string $s) {
-            return mb_substr($s, $idx, 1, 'UTF-8');
-        };
-
-        $res = '';
-
+        $res      = '';
         $cap_next = $initCase;
 
-        for ($i = 0; $i < $len; $i++) {
-            $letter = $get_letter($i, $str);
-
+        foreach (mb_str_split($str, 1, 'UTF-8') as $letter) {
             if ($letter === '_' || $letter === ' ' || $letter === '-') {
-                $cap_next = true;
+                // nothing to capitalise after yet: the first word follows $initCase
+                $cap_next = $res !== '' || $initCase;
                 continue;
             }
 
-            if (self::isUpper($letter) || self::isDigit($letter)) {
-                $res .= $letter;
-            } elseif (self::isLower($letter)) {
+            // most scripts have no case at all, so "neither upper nor lower" is no reason to drop a letter
+            if (preg_match('/^[\p{L}\p{M}\p{N}]$/u', $letter) === 1) {
                 $res .= $cap_next ? mb_strtoupper($letter, 'UTF-8') : $letter;
             }
 
@@ -270,14 +259,10 @@ class Str
      */
     public static function toLowerCamel(string $str): string
     {
-        if ($str === '') {
-            return $str;
-        }
+        // whatever comes before the first word would keep lcFirst() from reaching it
+        $str = preg_replace('/^[^\p{L}\p{N}]+/u', '', $str) ?? $str;
 
-        $first = mb_strtolower(mb_substr($str, 0, 1, 'UTF-8'), 'UTF-8');
-        $str   = $first . mb_substr($str, 1, null, 'UTF-8');
-
-        return self::toCamelInitCase($str, false);
+        return self::toCamelInitCase(self::lcFirst($str), false);
     }
 
     /**
@@ -285,8 +270,8 @@ class Str
      */
     public static function replaceStrTo(string $str, int $from_start, int $from_end, string $toStr = '*'): string
     {
-        $from_start = $from_start < 0 ? 0 : $from_start;
-        $from_end   = $from_end < 0 ? 0 : $from_end;
+        $from_start = max(0, $from_start);
+        $from_end   = max(0, $from_end);
         $len        = mb_strlen($str);
 
         if ($from_start + $from_end >= $len) {
@@ -296,7 +281,7 @@ class Str
         $start_str = mb_substr($str, 0, $from_start);
         $end_str   = $from_end ? mb_substr($str, -$from_end) : '';
 
-        $replace_str = str_repeat($toStr, mb_strlen(mb_substr($str, $from_start, $len - $from_end - $from_start)));
+        $replace_str = str_repeat($toStr, $len - $from_end - $from_start);
 
         return $start_str . $replace_str . $end_str;
     }
@@ -306,6 +291,8 @@ class Str
      * Key = search value
      * Value = replace value
      *
+     * The text is gone through once, the longest key first: an inserted value is not searched again.
+     *
      * @param string $str
      * @param array<string,string> $replace
      *
@@ -313,7 +300,9 @@ class Str
      */
     public static function replaceByTemplate(string $str, array $replace): string
     {
-        return str_replace(array_keys($replace), array_values($replace), $str);
+        unset($replace['']);
+
+        return strtr($str, $replace);
     }
 
     public static function isRegExp(string $regex): bool
@@ -333,18 +322,18 @@ class Str
             throw new InvalidParamException("Length must be a positive integer, $length given", 'length');
         }
 
+        if (mb_strlen($str) <= $length) {
+            return $str;
+        }
+
         $ret        = mb_substr($str, 0, $length);
         $last_space = mb_strrpos($ret, ' ');
 
-        if ($last_space !== false && $str !== $ret) {
+        if ($last_space !== false) {
             $ret = mb_substr($ret, 0, $last_space);
         }
 
-        if ($ret !== $str) {
-            $ret .= $append;
-        }
-
-        return $ret;
+        return $ret . $append;
     }
 
 
@@ -374,28 +363,41 @@ class Str
             throw new InvalidParamException("Invalid slug format: $format", 'format');
         }
 
-        $slug = preg_replace($pattern, $separator, mb_strtolower(self::removeAccents($str)));
+        $words = preg_split($pattern, mb_strtolower(self::removeAccents($str)), -1, PREG_SPLIT_NO_EMPTY);
 
-        if ($slug === null) {
+        if ($words === false) {
             throw new InvalidParamException("Slug format failed to apply: $format", 'format');
         }
 
-        if ($slug === '') {
-            return '';
-        }
+        $slug = implode($separator, $words);
 
-        // collapse runs of the separator and trim it off both ends
-        if ($separator !== '') {
+        // A custom format may let the separator through: collapse its runs and trim it off both ends.
+        // One made of letters or digits cannot be told from the text, so it is left alone.
+        if ($separator !== '' && !ctype_alnum($separator)) {
             $quoted = preg_quote($separator, '/');
-            $slug   = (string)preg_replace("/{$quoted}+/", $separator, $slug);
-            $slug   = trim($slug, $separator);
+            $first  = mb_substr($separator, 0, 1);
+            $length = mb_strlen($separator);
+
+            // `--` may meet a `-` of the text: any longer run of the character is one separator then,
+            // and at the ends even a shorter one
+            $isRun = $length > 1 && $separator === str_repeat($first, $length);
+            $run   = $isRun ? '(?:' . preg_quote($first, '/') . '){' . $length . ',}' : "(?:$quoted)+";
+            $edge  = $isRun ? '(?:' . preg_quote($first, '/') . ')+' : $quoted;
+
+            $slug = (string)preg_replace(
+                [
+                    "/$run/",
+                    "/^$edge|$edge$/D",
+                ],
+                [
+                    addcslashes($separator, '\\$'),
+                    '',
+                ],
+                $slug
+            );
         }
 
-        if ($slug === '') {
-            return '';
-        }
-
-        if ($firstLetterOnly) {
+        if ($firstLetterOnly && $slug !== '' && ctype_digit($slug[0])) {
             $digits = [
                 'zero',
                 'one',
@@ -409,9 +411,7 @@ class Str
                 'nine',
             ];
 
-            if (is_numeric(mb_substr($slug, 0, 1))) {
-                $slug = $digits[mb_substr($slug, 0, 1)] . mb_substr($slug, 1);
-            }
+            return $digits[(int)$slug[0]] . substr($slug, 1);
         }
 
         return $slug;
@@ -432,20 +432,12 @@ class Str
 
     public static function trimPrefix(string $str, string $prefix): string
     {
-        if (str_starts_with($str, $prefix)) {
-            return mb_substr($str, mb_strlen($prefix));
-        }
-
-        return $str;
+        return str_starts_with($str, $prefix) ? substr($str, strlen($prefix)) : $str;
     }
 
     public static function trimSuffix(string $str, string $suffix): string
     {
-        if (str_ends_with($str, $suffix)) {
-            return mb_substr($str, 0, mb_strlen($str) - mb_strlen($suffix));
-        }
-
-        return $str;
+        return str_ends_with($str, $suffix) ? substr($str, 0, strlen($str) - strlen($suffix)) : $str;
     }
 
     /**
@@ -461,15 +453,7 @@ class Str
             throw new InvalidParamException("Length must be a positive integer, $length given", 'length');
         }
 
-        $result = '';
-
-        while (strlen($result) < $length) {
-            $missing = $length - strlen($result);
-            $bytes   = random_bytes(max(1, (int)ceil($missing / 3) * 3));
-            $result .= substr(str_replace(['/', '+', '='], '', base64_encode($bytes)), 0, $missing);
-        }
-
-        return $result;
+        return new Randomizer()->getBytesFromString(self::ALPHANUMERIC, $length);
     }
 
     /**
@@ -529,20 +513,22 @@ class Str
     public static function contains(string $haystack, string|array $needles, bool $ignoreCase = false): bool
     {
         if ($ignoreCase) {
-            $haystack = mb_strtolower($haystack, 'UTF-8');
+            $haystack = self::foldCase($haystack);
         }
 
-        foreach ((array)$needles as $needle) {
-            if ($needle === '') {
-                continue;
-            }
+        return array_any(
+            (array)$needles,
+            static fn(string $needle): bool => $needle !== ''
+                && str_contains($haystack, $ignoreCase ? self::foldCase($needle) : $needle)
+        );
+    }
 
-            if (str_contains($haystack, $ignoreCase ? mb_strtolower($needle, 'UTF-8') : $needle)) {
-                return true;
-            }
-        }
-
-        return false;
+    /**
+     * Lower case is not enough to compare: a final `Σ` becomes `ς` and any other one `σ`.
+     */
+    private static function foldCase(string $str): string
+    {
+        return mb_convert_case(mb_strtolower($str, 'UTF-8'), MB_CASE_FOLD_SIMPLE, 'UTF-8');
     }
 
     /**
@@ -552,13 +538,10 @@ class Str
      */
     public static function startsWith(string $haystack, string|array $needles): bool
     {
-        foreach ((array)$needles as $needle) {
-            if ($needle !== '' && str_starts_with($haystack, $needle)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any(
+            (array)$needles,
+            static fn(string $needle): bool => $needle !== '' && str_starts_with($haystack, $needle)
+        );
     }
 
     /**
@@ -568,13 +551,10 @@ class Str
      */
     public static function endsWith(string $haystack, string|array $needles): bool
     {
-        foreach ((array)$needles as $needle) {
-            if ($needle !== '' && str_ends_with($haystack, $needle)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any(
+            (array)$needles,
+            static fn(string $needle): bool => $needle !== '' && str_ends_with($haystack, $needle)
+        );
     }
 
     /**
@@ -647,11 +627,7 @@ class Str
      */
     public static function ucFirst(string $str): string
     {
-        if ($str === '') {
-            return $str;
-        }
-
-        return mb_strtoupper(mb_substr($str, 0, 1, 'UTF-8'), 'UTF-8') . mb_substr($str, 1, null, 'UTF-8');
+        return mb_ucfirst($str, 'UTF-8');
     }
 
     /**
@@ -659,11 +635,7 @@ class Str
      */
     public static function lcFirst(string $str): string
     {
-        if ($str === '') {
-            return $str;
-        }
-
-        return mb_strtolower(mb_substr($str, 0, 1, 'UTF-8'), 'UTF-8') . mb_substr($str, 1, null, 'UTF-8');
+        return mb_lcfirst($str, 'UTF-8');
     }
 
     /**
@@ -675,20 +647,7 @@ class Str
      */
     public static function padBoth(string $str, int $length, string $pad = ' '): string
     {
-        if ($pad === '') {
-            throw new InvalidParamException('Padding must not be empty', 'pad');
-        }
-
-        $missing = $length - mb_strlen($str);
-
-        if ($missing <= 0) {
-            return $str;
-        }
-
-        $left  = (int)floor($missing / 2);
-        $right = $missing - $left;
-
-        return self::repeatTo($pad, $left) . $str . self::repeatTo($pad, $right);
+        return self::pad($str, $length, $pad, STR_PAD_BOTH);
     }
 
     /**
@@ -698,13 +657,7 @@ class Str
      */
     public static function padLeft(string $str, int $length, string $pad = ' '): string
     {
-        if ($pad === '') {
-            throw new InvalidParamException('Padding must not be empty', 'pad');
-        }
-
-        $missing = $length - mb_strlen($str);
-
-        return $missing <= 0 ? $str : self::repeatTo($pad, $missing) . $str;
+        return self::pad($str, $length, $pad, STR_PAD_LEFT);
     }
 
     /**
@@ -714,27 +667,19 @@ class Str
      */
     public static function padRight(string $str, int $length, string $pad = ' '): string
     {
+        return self::pad($str, $length, $pad, STR_PAD_RIGHT);
+    }
+
+    /**
+     * @throws InvalidParamException when the padding is empty
+     */
+    private static function pad(string $str, int $length, string $pad, int $type): string
+    {
         if ($pad === '') {
             throw new InvalidParamException('Padding must not be empty', 'pad');
         }
 
-        $missing = $length - mb_strlen($str);
-
-        return $missing <= 0 ? $str : $str . self::repeatTo($pad, $missing);
-    }
-
-    /**
-     * Repeats $pad until exactly $length characters are produced.
-     */
-    private static function repeatTo(string $pad, int $length): string
-    {
-        if ($length <= 0) {
-            return '';
-        }
-
-        $repeated = str_repeat($pad, (int)ceil($length / mb_strlen($pad)));
-
-        return mb_substr($repeated, 0, $length);
+        return mb_str_pad($str, $length, $pad, $type, 'UTF-8');
     }
 
     /**
@@ -746,7 +691,7 @@ class Str
     }
 
     /**
-     * Upper-case the first letter of every word, multibyte-aware.
+     * Upper-case the first letter of every word and lower-case the rest, multibyte-aware.
      */
     public static function title(string $str): string
     {
@@ -764,39 +709,30 @@ class Str
         $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
         $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
 
-        return implode(
-            '-',
-            [
-                bin2hex(substr($bytes, 0, 4)),
-                bin2hex(substr($bytes, 4, 2)),
-                bin2hex(substr($bytes, 6, 2)),
-                bin2hex(substr($bytes, 8, 2)),
-                bin2hex(substr($bytes, 10, 6)),
-            ]
-        );
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
     }
 
     /**
      * Generate a ULID: 26 characters of Crockford base32, sortable by creation time.
      *
      * @param ?int $timestampMs Milliseconds since the epoch; defaults to now
+     *
+     * @throws InvalidParamException when the timestamp is negative or does not fit into 48 bits
      */
     public static function ulid(?int $timestampMs = null): string
     {
-        $alphabet  = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
         $timestamp = $timestampMs ?? (int)(microtime(true) * 1000);
 
+        if ($timestamp < 0 || $timestamp > self::ULID_MAX_TIMESTAMP) {
+            throw new InvalidParamException("Timestamp is out of range: $timestamp", 'timestampMs');
+        }
+
         $time = '';
-        for ($i = 9; $i >= 0; $i--) {
-            $time      = $alphabet[$timestamp % 32] . $time;
+        for ($i = 0; $i < 10; $i++) {
+            $time      = self::CROCKFORD_BASE32[$timestamp % 32] . $time;
             $timestamp = intdiv($timestamp, 32);
         }
 
-        $random = '';
-        for ($i = 0; $i < 16; $i++) {
-            $random .= $alphabet[random_int(0, 31)];
-        }
-
-        return $time . $random;
+        return $time . new Randomizer()->getBytesFromString(self::CROCKFORD_BASE32, 16);
     }
 }

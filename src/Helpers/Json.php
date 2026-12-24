@@ -4,17 +4,19 @@ declare(strict_types=1);
 
 namespace Php\Support\Helpers;
 
+use JsonException;
+use Php\Support\Exceptions\InvalidParamException;
 use Php\Support\Exceptions\InvalidValueException;
+use Php\Support\Exceptions\RecursionException;
 
 use function json_decode;
 use function json_encode;
-use function json_last_error_msg;
+use function json_validate;
 
 class Json
 {
     /**
      * Encodes the given value into a JSON string HTML-escaping entities so it is safe to be embedded in HTML code.
-     * The method enhances `json_encode()` by supporting JavaScript expressions.
      * Note that data encoded as JSON must be UTF-8 encoded according to the JSON specification.
      * You must ensure strings passed to this method have proper encoding before passing them.
      *
@@ -31,8 +33,7 @@ class Json
     }
 
     /**
-     * Encodes the given value into a JSON string.
-     * The method enhances `json_encode()` by supporting JavaScript expressions.
+     * Encodes the given value into a JSON string. Objects are converted by {@see Arr::dataToArray()} first.
      * Note that data encoded as JSON must be UTF-8 encoded according to the JSON specification.
      * You must ensure strings passed to this method have proper encoding before passing them.
      *
@@ -42,15 +43,49 @@ class Json
      *                       `JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE`.
      * @param int<1, max> $depth
      *
-     * @return string|null
+     * @return string|null `null` when the value cannot be encoded: json_last_error() has the reason
+     *
+     * @throws JsonException instead of returning null, when the options include JSON_THROW_ON_ERROR
+     * @throws InvalidParamException when an iterator yields a key an array cannot have, as WeakMap does
      */
-    public static function encode($value, int $options = 320, int $depth = 512): ?string
-    {
-        $value = Arr::dataToArray($value);
+    public static function encode(
+        $value,
+        int $options = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+        int $depth = 512
+    ): ?string {
+        // json_encode() writes what is too deep as well when asked for a partial output
+        $maxDepth  = ($options & JSON_PARTIAL_OUTPUT_ON_ERROR) === 0 ? $depth : PHP_INT_MAX;
+        $converter = new DataConverter($maxDepth);
 
-        $json = json_encode($value, $options, $depth);
+        try {
+            $json = json_encode($converter->convert($value), $options, $depth);
+        } catch (RecursionException $e) {
+            // whatever the encoded objects throw is not for this method to hide
+            if ($converter->error === null) {
+                throw $e;
+            }
+
+            if (($options & JSON_THROW_ON_ERROR) !== 0) {
+                throw new JsonException($e->getMessage(), $converter->error, $e);
+            }
+
+            self::repeatError($converter->error);
+
+            return null;
+        }
 
         return $json === false ? null : $json;
+    }
+
+    /**
+     * Makes json_last_error() tell why there is no result: PHP only sets it from its own functions.
+     */
+    private static function repeatError(int $error): void
+    {
+        $cycle    = [];
+        $cycle[0] = &$cycle;
+
+        $error === JSON_ERROR_DEPTH ? json_encode([[]], 0, 1) : json_encode($cycle);
     }
 
     /**
@@ -69,13 +104,8 @@ class Json
             return null;
         }
 
-        // @see https://www.php.net/manual/en/json.constants.php#constant.json-invalid-utf8-ignore
-        $validateOpts = Bit::checkFlag($options, JSON_INVALID_UTF8_IGNORE) ? JSON_INVALID_UTF8_IGNORE : 0;
-        if (!json_validate($json, $depth, $validateOpts)) {
-            return null;
-        }
-
-        return json_decode($json, $asArray, $depth, $options);
+        // a failure is reported as null here, decodeOrThrow() is the one that throws
+        return json_decode($json, $asArray, $depth, $options & ~JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -89,16 +119,26 @@ class Json
      * @param int<1, max> $depth
      *
      * @throws InvalidValueException when the value cannot be encoded
+     * @throws InvalidParamException when an iterator yields a key an array cannot have, as WeakMap does
      */
-    public static function encodeOrThrow(mixed $value, int $options = 320, int $depth = 512): string
-    {
-        $json = static::encode($value, $options, $depth);
-
-        if ($json === null) {
-            throw new InvalidValueException('Unable to encode value as JSON: ' . json_last_error_msg());
+    public static function encodeOrThrow(
+        mixed $value,
+        int $options = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+        int $depth = 512
+    ): string {
+        try {
+            $json = static::encode($value, $options | JSON_THROW_ON_ERROR, $depth);
+        } catch (JsonException $e) {
+            // rethrow through the package hierarchy so ExceptionInterface still catches it
+            throw new InvalidValueException(
+                'Unable to encode value as JSON: ' . $e->getMessage(),
+                $e->getCode(),
+                $e
+            );
         }
 
-        return $json;
+        // only an overridden encode() can get here with a null
+        return $json ?? throw new InvalidValueException('Unable to encode value as JSON');
     }
 
     /**
@@ -126,7 +166,7 @@ class Json
 
         try {
             return json_decode($json, $asArray, $depth, $options | JSON_THROW_ON_ERROR);
-        } catch (\JsonException $e) {
+        } catch (JsonException $e) {
             // rethrow through the package hierarchy so ExceptionInterface still catches it
             throw new InvalidValueException('Unable to decode JSON: ' . $e->getMessage(), $e->getCode(), $e);
         }
@@ -145,8 +185,7 @@ class Json
 
     /**
      * Checks whether the given string is valid JSON.
-     */
-    /**
+     *
      * @param int<1, max> $depth
      */
     public static function isValid(?string $json, int $depth = 512): bool

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Php\Support\Tests\Enums;
 
+use Php\Support\Tests\Enums\data\QuotedEnum;
 use Php\Support\Tests\Enums\data\StringsEnum;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -83,5 +84,11 @@ final class WithEnhancesForStringsTest extends TestCase
     public function casesToEscapeStringHonoursTheDelimiter(): void
     {
         self::assertSame("'short'|'long'|'empty'", StringsEnum::casesToEscapeString('|'));
+    }
+
+    #[Test]
+    public function casesToEscapeStringDoublesTheApostrophe(): void
+    {
+        self::assertSame("'O''Brien'", QuotedEnum::casesToEscapeString());
     }
 }

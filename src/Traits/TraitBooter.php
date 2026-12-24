@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Php\Support\Traits;
 
+use Php\Support\Func;
+use Throwable;
+
 /**
  * Trait TraitBooter
  */
@@ -27,11 +30,11 @@ trait TraitBooter
 
         $booted = [];
 
-        foreach ($traits = class_uses_recursive($class) as $trait) {
-            $method = 'boot' . class_basename($trait);
+        foreach ($traits = Func::classUsesRecursive($class) as $trait) {
+            $method = 'boot' . Func::classBasename($trait);
 
             if (!isset($booted[$method]) && method_exists($class, $method)) {
-                forward_static_call([$class, $method]);
+                static::$method();
 
                 $booted[$method] = true;
             }
@@ -45,9 +48,16 @@ trait TraitBooter
         if (!isset(static::$booted[static::class])) {
             static::$booted[static::class] = true;
 
-            static::booting();
-            static::boot();
-            static::booted();
+            try {
+                static::booting();
+                static::boot();
+                static::booted();
+            } catch (Throwable $e) {
+                // the next instance has to try again instead of going on half booted
+                unset(static::$booted[static::class]);
+
+                throw $e;
+            }
         }
     }
 

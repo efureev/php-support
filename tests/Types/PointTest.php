@@ -120,4 +120,12 @@ final class PointTest extends TestCase
         self::assertNull(Point::fromJson('{"x":"a","y":"b"}'));
         self::assertNull(Point::fromJson('{"x":1,"y":"b"}'));
     }
+
+    #[Test]
+    public function databaseLiteralKeepsThePrecision(): void
+    {
+        $point = new Point(37.61729990000001, 0.1 + 0.2);
+
+        self::assertEquals($point, Point::castFromDatabase($point->toPgDB()));
+    }
 }

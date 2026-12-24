@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Php\Support\Tests;
 
+use Php\Support\Exceptions\MissingMethodException;
 use Php\Support\Func;
+use Php\Support\Exceptions\ExceptionInterface;
+use Php\Support\Structures\Collections\ArrayCollection;
 use Php\Support\Tests\Global\RemoteCallSubject;
 use Php\Support\Tests\Global\RemoteCallTraitHolder;
-use Php\Support\Structures\Collections\ArrayCollection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -199,5 +201,107 @@ final class FuncTest extends TestCase
         $target = ['a' => 1];
 
         self::assertSame($target, Func::dataGet($target, [null]));
+    }
+
+    #[Test]
+    public function mapValueKeepsEveryElementOfAGenerator(): void
+    {
+        $generator = static function (): \Generator {
+            yield 'a';
+            yield from [
+                'b',
+                'c',
+            ];
+            yield 'k' => 'd';
+        };
+
+        self::assertSame(['a', 'b', 'c', 'k' => 'd'], Func::mapValue(static fn($v) => $v, $generator()));
+    }
+
+    /**
+     * @return \Generator<mixed, string>
+     */
+    private static function oddKeys(): \Generator
+    {
+        yield 1.2 => 'a';
+        yield 1.9 => 'b';
+        yield null => 'c';
+    }
+
+    #[Test]
+    public function mapValueKeepsElementsUnderKeysAnArrayWouldChange(): void
+    {
+        self::assertSame(['1.2' => 'a', '1.9' => 'b', '' => 'c'], Func::mapValue(static fn($v) => $v, self::oddKeys()));
+    }
+
+    #[Test]
+    public function publicPropertyIsFoundByItsOwnName(): void
+    {
+        $object = new class {
+            public int $user_id    = 7;
+            public string $URL     = 'u';
+            public string $isAdmin = 'yes';
+        };
+
+        self::assertSame('user_id', Func::publicPropertyExists($object, 'user_id'));
+        self::assertSame(7, Func::getPropertyValue($object, 'user_id'));
+        self::assertSame('u', Func::getPropertyValue($object, 'URL'));
+        self::assertSame('yes', Func::getPropertyValue($object, 'is_admin'));
+        self::assertNull(Func::getPropertyValue($object, 'missing'));
+    }
+
+    #[Test]
+    public function remoteCallsTreatAnInaccessibleMethodAsMissing(): void
+    {
+        $object = new class {
+            private function hidden(): string
+            {
+                return 'hidden';
+            }
+
+            private static function hiddenStatic(): string
+            {
+                return self::class;
+            }
+
+            public function open(): string
+            {
+                return $this->hidden() . self::hiddenStatic();
+            }
+        };
+
+        self::assertNull(Func::remoteCall($object, 'hidden'));
+        self::assertNull(Func::remoteStaticCall($object, 'hiddenStatic'));
+        // not a static one, which would be an Error
+        self::assertNull(Func::remoteStaticCall($object, 'open'));
+
+        $this->expectException(MissingMethodException::class);
+
+        Func::remoteStaticCallOrThrow($object, 'hiddenStatic');
+    }
+
+    #[Test]
+    public function remoteCallTakesAnObjectThatIsFalsy(): void
+    {
+        self::assertSame('a', Func::remoteCall(new \SimpleXMLElement('<a/>'), 'getName'));
+    }
+
+    #[Test]
+    public function absentTargetIsReportedThroughThePackageHierarchy(): void
+    {
+        $this->expectException(ExceptionInterface::class);
+        $this->expectExceptionMessage('Target Class is absent');
+
+        Func::remoteStaticCallOrThrow(null, 'any');
+    }
+
+    #[Test]
+    public function classNameOfAnAnonymousClassHasNoPath(): void
+    {
+        $object = new class extends \ArrayObject {
+        };
+
+        self::assertSame('ArrayObject@anonymous', Func::classBasename($object));
+        self::assertSame('', Func::classNamespace($object));
     }
 }

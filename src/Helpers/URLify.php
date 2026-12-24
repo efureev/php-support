@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Php\Support\Helpers;
 
+use Transliterator;
+
 class URLify
 {
     /**
@@ -14,9 +16,9 @@ class URLify
     /**
      * Cached transliterator, or false when ext-intl is missing.
      *
-     * @var \Transliterator|false|null
+     * @var Transliterator|false|null
      */
-    private static \Transliterator|false|null $transliterator = null;
+    private static Transliterator|false|null $transliterator = null;
 
     /**
      * The current language
@@ -32,21 +34,6 @@ class URLify
      * @var array<string, string>
      */
     private static array $map = [];
-
-
-    /**
-     * The character list as a string.
-     *
-     * @see https://github.com/jbroadway/urlify/blob/master/URLify.php
-     */
-    private static string $chars = '';
-
-    /**
-     * The character list as a regular expression.
-     *
-     * @see https://github.com/jbroadway/urlify/blob/master/URLify.php
-     */
-    private static string $regex = '';
 
     /**
      * Map of special non-ASCII characters and suitable ASCII replacement
@@ -347,7 +334,7 @@ class URLify
             'ż' => 'z',
             'Ą' => 'A',
             'Ć' => 'C',
-            'Ę' => 'e',
+            'Ę' => 'E',
             'Ł' => 'L',
             'Ń' => 'N',
             'Ó' => 'O',
@@ -380,12 +367,12 @@ class URLify
             'Č' => 'C',
             'Ē' => 'E',
             'Ģ' => 'G',
-            'Ī' => 'i',
-            'Ķ' => 'k',
+            'Ī' => 'I',
+            'Ķ' => 'K',
             'Ļ' => 'L',
             'Ņ' => 'N',
             'Š' => 'S',
-            'Ū' => 'u',
+            'Ū' => 'U',
             'Ž' => 'Z',
         ],
         'lt'            => [/* Lithuanian */
@@ -583,7 +570,7 @@ class URLify
             'џ' => 'dz',
             'đ' => 'dj',
             'Ђ' => 'Dj',
-            'Ј' => 'j',
+            'Ј' => 'J',
             'Љ' => 'Lj',
             'Њ' => 'Nj',
             'Ћ' => 'C',
@@ -690,17 +677,13 @@ class URLify
     }
 
     /**
-     * @return \Transliterator|false `false` when ext-intl is not installed
+     * @return Transliterator|false `false` when ext-intl is not installed
      */
-    private static function transliterator(): \Transliterator|false
+    private static function transliterator(): Transliterator|false
     {
-        if (self::$transliterator === null) {
-            self::$transliterator = class_exists(\Transliterator::class)
-                ? (\Transliterator::create(self::TRANSLITERATOR_RULES) ?? false)
-                : false;
-        }
-
-        return self::$transliterator;
+        return self::$transliterator ??= class_exists(Transliterator::class)
+            ? (Transliterator::create(self::TRANSLITERATOR_RULES) ?? false)
+            : false;
     }
 
     /**
@@ -713,16 +696,10 @@ class URLify
     {
         self::initLanguageMap($language);
 
-        if (preg_match_all(self::$regex, $text, $matches)) {
-            for ($i = 0, $iMax = count($matches[0]); $i < $iMax; $i++) {
-                $char = $matches[0][$i];
-                if (isset(self::$map[$char])) {
-                    $text = str_replace($char, self::$map[$char], $text);
-                }
-            }
-        }
+        $text = strtr($text, self::$map);
 
-        return $text;
+        // the maps know the ready-made letters; of a letter with a separate accent only the accent is left
+        return preg_replace('/[\x{0300}-\x{036F}]+/u', '', $text) ?? $text;
     }
 
     /**
@@ -796,30 +773,14 @@ class URLify
             return;
         }
 
+        // Later maps win, and the requested language has to win over all of them
         $maps = self::$maps;
 
-        // Give the requested language priority by applying its map last.
-        // This must not reorder self::$maps itself: that promotion used to be permanent, so a
-        // single downcode($text, 'de') made the German map win for every later call, including
-        // the ones that asked for no language at all.
-        if (isset($maps[$language]) && is_array($maps[$language])) {
-            $languageMap = $maps[$language];
-            unset($maps[$language]);
-            $maps[$language] = $languageMap;
+        if (isset($maps[$language])) {
+            $maps[] = $maps[$language];
         }
 
-        // Reset static vars
         self::$language = $language;
-        self::$map      = [];
-        self::$chars    = '';
-
-        foreach ($maps as $map) {
-            foreach ($map as $orig => $conv) {
-                self::$map[$orig] = $conv;
-                self::$chars     .= $orig;
-            }
-        }
-
-        self::$regex = '/[' . self::$chars . ']/u';
+        self::$map      = array_replace(...array_values($maps));
     }
 }

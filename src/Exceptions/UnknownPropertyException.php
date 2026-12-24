@@ -14,6 +14,7 @@ class UnknownPropertyException extends Exception
         parent::__construct($message ?? ($this->getName() . ": $this->property"));
     }
 
+    #[\Override]
     public function getName(): string
     {
         return 'Unknown property';

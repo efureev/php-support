@@ -19,9 +19,7 @@ use Closure;
  *         NotificationResource::class
  *     )
  * )
- * ->handleIf(static function (Request $request) {
- *     $request->user()->id === Auth()->id()
- * });
+ * ->handleIf(static fn(Request $request) => $request->user()->id === Auth()->id());
  *
  * // call
  * $field($request);
@@ -48,19 +46,19 @@ final readonly class ConditionalHandler
      */
     public function handleIf(Closure|bool $fn): self
     {
-        return new self($this->handler, $fn);
+        return clone($this, ['condition' => $fn]);
     }
 
     /**
+     * A condition is judged by its truthiness: it may well return a model, a count or null.
+     *
      * @param mixed ...$params
      */
     private function resolveCondition(mixed ...$params): bool
     {
-        if ($this->condition instanceof Closure) {
-            return ($this->condition)(...$params);
-        }
-
-        return $this->condition;
+        return $this->condition instanceof Closure
+            ? (bool)($this->condition)(...$params)
+            : $this->condition;
     }
 
     /**

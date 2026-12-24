@@ -7,7 +7,11 @@ namespace Php\Support\Tests\Helpers;
 use JsonException;
 use Php\Support\Exceptions\ExceptionInterface;
 use Php\Support\Exceptions\InvalidValueException;
+use Php\Support\Exceptions\RecursionException;
 use Php\Support\Helpers\Json;
+use Php\Support\Tests\Enums\data\IntEnum;
+use Php\Support\Tests\Enums\data\StringsEnum;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Throwable;
 
@@ -274,5 +278,173 @@ final class JsonTest extends TestCase
         self::assertSame("{\n    \"a\": 1\n}", Json::prettyPrint(['a' => 1]));
         self::assertSame('[]', Json::prettyPrint([]));
         self::assertNull(Json::prettyPrint(NAN));
+    }
+
+    public function testEncodeWritesEnumsAndDates(): void
+    {
+        self::assertSame('{"s":"short","i":2}', Json::encode(['s' => StringsEnum::SHORT, 'i' => IntEnum::TWO]));
+
+        // this used to be {"at":[]}: the date was lost without a word
+        $date = new \DateTimeImmutable('2026-01-02 03:04:05', new \DateTimeZone('UTC'));
+        self::assertSame(json_encode(['at' => $date]), Json::encode(['at' => $date]));
+    }
+
+    public function testEncodeFailsOnACycle(): void
+    {
+        $node       = new \stdClass();
+        $node->self = $node;
+
+        self::assertNull(Json::encode($node));
+
+        $this->expectException(InvalidValueException::class);
+        Json::encodeOrThrow($node);
+    }
+
+    public function testEncodeOrThrowSaysWhyWhateverTheOptions(): void
+    {
+        $this->expectException(InvalidValueException::class);
+        $this->expectExceptionMessage('Malformed UTF-8');
+
+        Json::encodeOrThrow("\xB1\x31", JSON_THROW_ON_ERROR);
+    }
+
+    public function testDecodeReturnsNullWhateverTheOptions(): void
+    {
+        self::assertNull(Json::decode('{oops', options: JSON_THROW_ON_ERROR));
+        self::assertNull(Json::decode("\"\xB1\x31\""));
+        self::assertSame('1', Json::decode("\"\xB1\x31\"", options: JSON_INVALID_UTF8_IGNORE));
+    }
+
+    public function testEncodeLetsTheExceptionsOfTheValueThrough(): void
+    {
+        $value = new class implements \JsonSerializable {
+            public function jsonSerialize(): never
+            {
+                throw new InvalidValueException('from the value');
+            }
+        };
+
+        $this->expectExceptionMessage('from the value');
+        Json::encode($value);
+    }
+
+    public function testEncodeOfACycleHonoursTheThrowOption(): void
+    {
+        $node       = new \stdClass();
+        $node->self = $node;
+
+        $this->expectException(JsonException::class);
+        $this->expectExceptionCode(JSON_ERROR_RECURSION);
+        Json::encode($node, JSON_THROW_ON_ERROR);
+    }
+
+    public function testEncodeOrThrowGoesThroughAnOverriddenEncode(): void
+    {
+        $json = new class extends Json {
+            public static function encode($value, int $options = 0, int $depth = 512): string
+            {
+                return 'custom';
+            }
+        };
+
+        self::assertSame('custom', $json::encodeOrThrow(1));
+    }
+
+    public function testEncodeOfAnArrayThatContainsItself(): void
+    {
+        $cycle         = ['x' => 1];
+        $cycle['self'] = &$cycle;
+
+        self::assertNull(Json::encode($cycle));
+    }
+
+    public function testEncodeOfAnObjectThatSerializesToItself(): void
+    {
+        $value = new class implements \JsonSerializable {
+            public int $shown     = 1;
+            protected int $hidden = 2;
+
+            public function jsonSerialize(): static
+            {
+                return $this;
+            }
+        };
+
+        self::assertSame('{"shown":1}', json_encode($value));
+        self::assertSame('{"shown":1}', Json::encode($value));
+    }
+
+    #[Test]
+    public function encodeStopsWhereTheDepthEnds(): void
+    {
+        // each step gives a new object: only the depth can stop it
+        self::assertNull(Json::encode(new EndlessJsonFixture()));
+        self::assertNull(Json::encode(new EndlessJsonFixture(1)));
+        // two at each level make a tree of 2^depth nodes: it has to stop at the first branch
+        self::assertNull(Json::encode(new EndlessJsonFixture(2)));
+
+        self::assertSame('[[1]]', Json::encode([[1]], depth: 2));
+        self::assertNull(Json::encode([[1]], depth: 1));
+        self::assertSame('1', Json::encode(1, depth: 1));
+
+        $this->expectException(\JsonException::class);
+        $this->expectExceptionCode(JSON_ERROR_DEPTH);
+
+        Json::encode(new EndlessJsonFixture(2), JSON_THROW_ON_ERROR);
+    }
+
+    #[Test]
+    public function encodeKeepsTheContentOfXml(): void
+    {
+        self::assertSame(
+            '{"item":["1","2"],"title":"hi"}',
+            Json::encode(simplexml_load_string('<rss><item>1</item><item>2</item><title>hi</title></rss>'))
+        );
+    }
+
+    #[Test]
+    public function encodeLetsAnExceptionOfTheCallerThrough(): void
+    {
+        $value = new class implements \JsonSerializable {
+            public function jsonSerialize(): mixed
+            {
+                throw new RecursionException('mine');
+            }
+        };
+
+        $this->expectException(RecursionException::class);
+        $this->expectExceptionMessage('mine');
+
+        Json::encode($value);
+    }
+
+    #[Test]
+    public function encodeLeavesTheReasonOfAFailureInJsonLastError(): void
+    {
+        $cycle       = new \stdClass();
+        $cycle->self = $cycle;
+
+        json_encode(1);
+
+        self::assertNull(Json::encode(['a' => ['b' => 1]], depth: 1));
+        self::assertSame(JSON_ERROR_DEPTH, json_last_error());
+
+        self::assertNull(Json::encode($cycle));
+        self::assertSame(JSON_ERROR_RECURSION, json_last_error());
+
+        self::assertSame('1', Json::encode(1));
+        self::assertSame(JSON_ERROR_NONE, json_last_error());
+    }
+
+    #[Test]
+    public function partialOutputIsNotCutAtTheDepth(): void
+    {
+        $data = ['a' => ['b' => ['c' => 1]]];
+
+        self::assertSame(
+            json_encode($data, JSON_PARTIAL_OUTPUT_ON_ERROR, 1),
+            Json::encode($data, JSON_PARTIAL_OUTPUT_ON_ERROR, 1)
+        );
+        self::assertSame('{"a":{"b":{"c":1}}}', Json::encode($data, JSON_PARTIAL_OUTPUT_ON_ERROR, 1));
     }
 }

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Php\Support\Tests\Global;
 
 use Php\Support\Structures\Collections\ArrayCollection;
+use Php\Support\Tests\Helpers\PropertyVisibility;
 use Php\Support\Traits\Maker;
+use Php\Support\Traits\ReadOnlyProperties;
 use Php\Support\Traits\Whener;
 use Php\Support\Types\Point;
 use PHPUnit\Framework\Attributes\Test;
@@ -406,5 +408,105 @@ final class BaseTest extends TestCase
 
         $traits = class_uses_recursive(new RemoteCallTraitHolder());
         self::assertContains(Maker::class, $traits);
+    }
+
+    #[Test]
+    public function dataGetReadsOnlyWhatIsReadableFromOutside(): void
+    {
+        // property_exists() is true for all of these, and reading any of them used to be fatal
+        $object = new PropertyVisibility();
+
+        self::assertSame('def', dataGet($object, 'private', 'def'));
+        self::assertSame('def', dataGet($object, 'protected', 'def'));
+        self::assertSame('def', dataGet($object, 'uninitialised', 'def'));
+        self::assertSame('def', dataGet($object, 'static', 'def'));
+
+        self::assertNull(dataGet($object, 'nullable', 'def'), 'a public property holding null is present');
+        self::assertSame('protected/private', dataGet($object, 'hooked', 'def'));
+
+        $dynamic       = new \stdClass();
+        $dynamic->null = null;
+        self::assertNull(dataGet($dynamic, 'null', 'def'));
+    }
+
+    #[Test]
+    public function dataGetDoesNotReachIntoACollection(): void
+    {
+        self::assertSame('def', dataGet(new ArrayCollection([1]), 'elements', 'def'));
+    }
+
+    #[Test]
+    public function dataGetTrustsAMagicGetterWithoutAnIsset(): void
+    {
+        // without __isset() the class has no way to say no, so a declared property counts as present
+        $object = new class {
+            private string $name = 'Ann';
+
+            public function __get(string $name): mixed
+            {
+                return $this->$name;
+            }
+        };
+
+        self::assertSame('Ann', dataGet($object, 'name', 'def'));
+        self::assertSame('def', dataGet($object, 'missing', 'def'));
+
+        $guarded = new class {
+            use ReadOnlyProperties;
+
+            private string $secret = 'secret';
+
+            public function secret(): string
+            {
+                return $this->secret;
+            }
+        };
+
+        self::assertSame('def', dataGet($guarded, 'secret', 'def'));
+    }
+
+    #[Test]
+    public function dataGetSkipsAWriteOnlyProperty(): void
+    {
+        $object = new class {
+            // phpcs:disable PSR2.Classes.PropertyDeclaration -- PHPCS 4.0 does not support property hooks yet
+            public string $log = '';
+
+            public string $input {
+                set {
+                    $this->log .= $value;
+                }
+            }
+            // phpcs:enable PSR2.Classes.PropertyDeclaration
+        };
+
+        self::assertSame('def', dataGet($object, 'input', 'def'));
+    }
+
+    #[Test]
+    public function dataGetReadsANullBehindAMagicGetter(): void
+    {
+        // the usual __isset() answers "no" for a null, which does not make the property missing
+        $object = new class (null) {
+            private string $secret = 'secret';
+
+            public function __construct(private readonly ?string $nick)
+            {
+            }
+
+            public function __get(string $name): mixed
+            {
+                return $this->$name;
+            }
+
+            public function __isset(string $name): bool
+            {
+                return $name !== 'secret' && isset($this->$name);
+            }
+        };
+
+        self::assertNull(dataGet($object, 'nick', 'def'));
+        self::assertSame('def', dataGet($object, 'secret', 'def'));
+        self::assertSame('def', dataGet($object, 'missing', 'def'));
     }
 }

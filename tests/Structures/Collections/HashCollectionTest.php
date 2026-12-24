@@ -7,6 +7,8 @@ namespace Php\Support\Tests\Structures\Collections;
 use Php\Support\Exceptions\InvalidParamException;
 use Php\Support\Interfaces\Arrayable;
 use Php\Support\Structures\Collections\HashCollection;
+use Php\Support\Tests\Enums\data\LevelEnum;
+use Php\Support\Tests\Enums\data\PureEnum;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -349,5 +351,92 @@ final class HashCollectionTest extends TestCase
 
         self::assertSame(['a' => 3, 'c' => 2], $groups['big']->all());
         self::assertSame(['b' => 1], $groups['small']->all());
+    }
+
+    #[Test]
+    public function numericKeysStayUsable(): void
+    {
+        // PHP stores '10' as the integer 10, which the string-typed accessors then rejected
+        $c = new HashCollection();
+        $c->set('10', 'x');
+
+        foreach ($c as $key => $value) {
+            self::assertTrue(isset($c[$key]));
+            self::assertSame($value, $c[$key]);
+        }
+
+        $keys = [];
+        $c->each(
+            static function (string $value, string $key) use (&$keys): void {
+                $keys[] = $key;
+            }
+        );
+        self::assertSame(['10'], $keys);
+        self::assertSame('10', $c->reduce(static fn(?string $carry, string $value, string $key) => $key));
+
+        $c->offsetUnset(10);
+        self::assertTrue($c->isEmpty());
+    }
+
+    #[Test]
+    public function groupByNull(): void
+    {
+        self::assertSame([''], array_keys((new HashCollection(['a' => 1]))->groupBy(static fn() => null)));
+    }
+
+    #[Test]
+    public function mapAndFilterReceiveStringKeys(): void
+    {
+        $c = new HashCollection();
+        $c->set('10', 'x');
+
+        self::assertSame(['x'], $c->filter(static fn(string $value, string|int $key) => $key === '10')->values());
+        self::assertSame(['string'], $c->map(static fn(string $value, string|int $key) => gettype($key))->values());
+        self::assertSame([], (new HashCollection(['a' => 0]))->filter()->all());
+    }
+
+    #[Test]
+    public function filterConvertsScalarsForTheCallbackLikeArrayFilter(): void
+    {
+        $c = new HashCollection(['age' => '42', 'zip' => '7']);
+
+        // @phpstan-ignore argument.type (the mismatch is the point)
+        self::assertSame(['age' => '42'], $c->filter(static fn(int $value) => $value > 10)->all());
+    }
+
+    #[Test]
+    public function implodeOfEnums(): void
+    {
+        $c = new HashCollection(['a' => PureEnum::First, 'b' => PureEnum::Second]);
+
+        self::assertSame('First,Second', $c->implode(','));
+    }
+
+    #[Test]
+    public function sortByOrdersEnumsByTheirValues(): void
+    {
+        $levels = new HashCollection(['x' => LevelEnum::High, 'y' => LevelEnum::Low, 'z' => LevelEnum::Mid]);
+
+        self::assertSame(['y', 'z', 'x'], $levels->sortBy()->keys());
+        self::assertSame(['x', 'z', 'y'], $levels->sortBy(descending: true)->keys());
+    }
+
+    #[Test]
+    public function isNotTiedToTheArrayItWasMadeFrom(): void
+    {
+        $rows = [
+            'a' => 1,
+            'b' => 2,
+        ];
+
+        foreach ($rows as &$row) {
+            // the last element stays a reference after the loop
+        }
+
+        $collection = new HashCollection($rows);
+        $collection->set('b', 20);
+
+        self::assertSame(['a' => 1, 'b' => 20], $collection->all());
+        self::assertSame(['a' => 1, 'b' => 2], $rows);
     }
 }

@@ -17,6 +17,7 @@ class MissingPropertyException extends ConfigException
     /**
      * @return string
      */
+    #[\Override]
     public function getName(): string
     {
         return 'Missing property';

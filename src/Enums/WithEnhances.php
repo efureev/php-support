@@ -9,8 +9,9 @@ use Php\Support\Exceptions\InvalidParamException;
 /**
  * Helpers for backed enums.
  *
- * `values()`, `hasValue()` and `toValueKeyArray()` read `$case->value`, so the using enum must be
- * backed; `names()`, `hasName()` and the `*Name()` lookups work for any enum.
+ * `values()`, `hasValue()`, `labels()`, `toKeyValueArray()`, `toValueKeyArray()` and `casesToString()`
+ * without a decorator read `$case->value`, so the using enum must be backed; `names()`, `hasName()`,
+ * `random()` and the `*Name()` lookups work for any enum.
  *
  * @template TValue of string|int
  * @mixin \BackedEnum
@@ -74,13 +75,7 @@ trait WithEnhances
      */
     public static function tryFromName(string $name): ?static
     {
-        foreach (static::cases() as $case) {
-            if ($case->name === $name) {
-                return $case;
-            }
-        }
-
-        return null;
+        return array_find(static::cases(), static fn(self $case) => $case->name === $name);
     }
 
     /**

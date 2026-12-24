@@ -6,6 +6,15 @@ on:
       - master
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  # a new push to a pull request supersedes the previous run; every commit of master has a group of
+  # its own, because a group keeps only one run waiting and would drop the ones in between
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   coding-standards:
     name: Coding standards
@@ -22,6 +31,9 @@ jobs:
           extensions: mbstring, ctype, json, intl
           coverage: none
 
+      - name: Validate composer.json
+        run: composer validate --strict
+
       - name: Install Composer dependencies
         run: composer update --prefer-dist --no-interaction --no-progress
 
@@ -34,6 +46,7 @@ jobs:
   lint-changelog:
     name: Lint changelog file
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check out code
         uses: actions/checkout@v7
@@ -49,20 +62,26 @@ jobs:
 
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [ lint-changelog, coding-standards ]
 
     strategy:
       fail-fast: false
       matrix:
-        setup: [ 'basic', 'lowest', 'stable' ]
-        php: [ '8.5' ]
+        php: [ '8.5', '8.6' ]
+        setup: [ 'lowest', 'stable' ]
         # ext-intl is optional: URLify falls back to its bundled maps without it,
         # and that path would otherwise never be exercised in CI
         intl: [ true ]
         include:
-          - setup: 'stable'
-            php: '8.5'
+          - php: '8.5'
+            setup: 'stable'
             intl: false
+          - php: '8.6'
+            setup: 'stable'
+            intl: false
+
+    env:
+      # one leg is enough for the report
+      COVERAGE: ${{ matrix.php == '8.5' && matrix.setup == 'stable' && matrix.intl }}
 
     steps:
       - uses: actions/checkout@v7
@@ -71,57 +90,63 @@ jobs:
         uses: shivammathur/setup-php@v2 # Action page: <https://github.com/shivammathur/setup-php>
         with:
           php-version: ${{ matrix.php }}
-          extensions: mbstring, ctype, json${{ matrix.intl && ', intl' || '' }}
-          coverage: xdebug
+          # a leading colon disables an extension the runner may bring along
+          extensions: mbstring, ctype, json, ${{ matrix.intl && 'intl' || ':intl' }}
+          coverage: ${{ env.COVERAGE == 'true' && 'pcov' || 'none' }}
 
-      - name: Get Composer Cache Directory # Docs: <https://github.com/actions/cache/blob/master/examples.md#php---composer>
+      - name: Get Composer cache directory
         id: composer-cache
-        run: |
-          echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
 
       - name: Cache dependencies
         uses: actions/cache@v6
         with:
           path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.json') }}
+          key: ${{ runner.os }}-composer-${{ matrix.setup }}-${{ hashFiles('composer.json') }}
           restore-keys: |
             ${{ runner.os }}-composer-
 
-      - name: Validate composer.json
-        run: composer validate --strict
+      - name: Install Composer dependencies
+        run: composer update --prefer-dist --no-interaction --no-progress ${{ matrix.setup == 'lowest' && '--prefer-lowest' || '' }}
 
-      - name: Install [LOWEST] Composer dependencies
-        if: matrix.setup == 'lowest'
-        run: composer update --prefer-dist --no-interaction --no-suggest --prefer-lowest
-
-      - name: Install [BASIC] Composer dependencies
-        if: matrix.setup == 'basic'
-        run: composer update --prefer-dist --no-interaction --no-suggest
-
-      - name: Install [STABLE] Composer dependencies
-        if: matrix.setup == 'stable'
-        run: composer update --prefer-dist --no-interaction --no-suggest --prefer-stable
-
-      - name: Composer DUMP
-        run: composer dump-autoload -o
-
-      - name: Show most important packages' versions
-        run: composer info | grep -e phpunit/phpunit
-
-      # Add a test script to composer.json, for instance: "test": "vendor/bin/phpunit"
-      # Docs: https://getcomposer.org/doc/articles/scripts.md
+      - name: Show the installed versions
+        run: composer show --direct
 
       - name: Run test suite
         run: composer test
 
       - name: Collect coverage
-        if: matrix.setup == 'stable' && matrix.intl
-        run: XDEBUG_MODE=coverage ./vendor/bin/phpunit --coverage-clover ./clover.xml --no-logging
+        if: env.COVERAGE == 'true'
+        run: ./vendor/bin/phpunit --coverage-clover ./clover.xml --no-logging
 
       - name: Upload coverage report
-        if: matrix.setup == 'stable' && matrix.intl
-        uses: actions/upload-artifact@v4
+        if: env.COVERAGE == 'true'
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-php${{ matrix.php }}
           path: ./clover.xml
           retention-days: 14
+
+  # the images contributors run the suite in: without this nothing would notice them breaking
+  docker:
+    name: Docker, PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php: '8.5'
+            service: php85
+          - php: '8.6'
+            service: php86
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker compose build ${{ matrix.service }}
+
+      - name: Run test suite
+        run: make test-${{ matrix.php }}

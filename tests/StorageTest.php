@@ -6,7 +6,9 @@ namespace Php\Support\Tests;
 
 use Php\Support\Interfaces\Arrayable;
 use Php\Support\Storage;
+use Php\Support\Structures\Collections\ArrayCollection;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class StorageTest extends TestCase
@@ -136,6 +138,7 @@ final class StorageTest extends TestCase
     #[Test]
     public function offsets(): void
     {
+        /** @var Storage<string, mixed> $storage */
         $storage = new Storage();
         self::assertFalse(isset($storage['first']));
         $storage['first'] = 1;
@@ -245,5 +248,175 @@ final class StorageTest extends TestCase
     {
         self::assertSame('{"a":1}', (string)new Storage(['a' => 1]));
         self::assertSame('[]', (string)new Storage());
+    }
+
+    #[Test]
+    public function integerOffsets(): void
+    {
+        // set() cast the offset and the other three did not, so reading back was a TypeError
+        $storage = new Storage(['a', 'b']);
+
+        self::assertTrue(isset($storage[0]));
+        self::assertFalse(isset($storage[5]));
+        self::assertSame('b', $storage[1]);
+
+        unset($storage[0]);
+        self::assertSame([1 => 'b'], $storage->all());
+    }
+
+    #[Test]
+    public function appendingAddsAnElement(): void
+    {
+        // every append used to land on the '' key and overwrite the previous one
+        /** @var Storage<int, string> $storage */
+        $storage   = new Storage();
+        $storage[] = 'a';
+        $storage[] = 'b';
+
+        self::assertSame(['a', 'b'], $storage->all());
+    }
+
+    #[Test]
+    public function mergeIsRecursive(): void
+    {
+        $storage = new Storage(['db' => ['host' => 'a', 'port' => 1]]);
+
+        $storage->merge(['db' => ['host' => 'b']]);
+
+        self::assertSame(['db' => ['host' => 'b', 'port' => 1]], $storage->all());
+    }
+
+    #[Test]
+    public function mergeKeepsTheKeysOfNestedMapsAndReplacesLists(): void
+    {
+        $storage = new Storage(
+            [
+                'errors' => [
+                    404 => 'Not found',
+                    500 => 'Oops',
+                ],
+                'mw'     => ['auth'],
+                'db'     => ['port' => 1],
+            ]
+        );
+
+        $storage->merge(['errors' => [404 => 'Nope'], 'mw' => ['auth', 'csrf'], 'db' => []]);
+
+        self::assertSame(
+            [
+                'errors' => [
+                    404 => 'Nope',
+                    500 => 'Oops',
+                ],
+                'mw'     => [
+                    'auth',
+                    'csrf',
+                ],
+                'db'     => ['port' => 1],
+            ],
+            $storage->all()
+        );
+        self::assertSame([], $storage->merge(['mw' => []])->get('mw'), 'an empty list empties a list');
+        self::assertSame(['a', 'b'], (new Storage(['a']))->merge(['b'])->all(), 'the top level still appends');
+    }
+
+    #[Test]
+    public function setReachesIntoAStoredCollection(): void
+    {
+        $users   = new ArrayCollection(['ada' => 1]);
+        $storage = new Storage(['users' => $users]);
+
+        $storage->set('users.linus', 2);
+
+        self::assertSame($users, $storage->get('users'));
+        self::assertSame(['ada' => 1, 'linus' => 2], $users->all());
+    }
+
+    #[Test]
+    public function mergeDoesNotMixAListWithAMap(): void
+    {
+        $storage = new Storage(['error' => ['code' => 5], 'tags' => ['a', 'b']]);
+
+        $storage->merge(['error' => ['first', 'second'], 'tags' => ['x' => 1]]);
+
+        self::assertSame(['error' => ['first', 'second'], 'tags' => ['x' => 1]], $storage->all());
+    }
+
+    #[Test]
+    public function writesAreReadBackWhenAKeyHasADot(): void
+    {
+        /** @var Storage<string, string> $storage */
+        $storage = new Storage(['db.host' => 'a']);
+
+        $storage['db.host'] = 'b';
+
+        self::assertSame('b', $storage['db.host']);
+        self::assertSame(['db.host' => 'b'], $storage->all());
+    }
+
+    #[Test]
+    #[TestWith([1.5])]
+    public function fractionalOffsetIsNotAPath(mixed $offset): void
+    {
+        $storage = new Storage([1 => 'one']);
+
+        $storage->offsetSet($offset, 'x');
+
+        self::assertSame('x', $storage->offsetGet($offset));
+        self::assertTrue($storage->offsetExists($offset));
+        self::assertSame([1 => 'one', '1.5' => 'x'], $storage->all());
+
+        $storage->offsetUnset($offset);
+
+        self::assertSame([1 => 'one'], $storage->all());
+    }
+
+    #[Test]
+    public function doesNotChangeTheArrayItWasGiven(): void
+    {
+        $source = [
+            'x' => ['y' => 1],
+            'z' => ['q' => 1],
+        ];
+
+        foreach ($source as &$branch) {
+            // the last element stays a reference after the loop
+        }
+
+        $storage = new Storage($source);
+        $storage->merge(['z' => ['q' => 2]]);
+        $storage->set('z.q', 3);
+
+        self::assertSame(3, $storage->get('z.q'));
+        self::assertSame(['x' => ['y' => 1], 'z' => ['q' => 1]], $source);
+    }
+
+    #[Test]
+    public function mergeDoesNotTouchNestedReferences(): void
+    {
+        $source = ['db' => ['main' => ['host' => 'a']]];
+
+        foreach ($source['db'] as &$connection) {
+            // likewise, one level deeper
+        }
+
+        $storage = (new Storage($source))->merge(['db' => ['main' => ['host' => 'b']]]);
+
+        self::assertSame('b', $storage->get('db.main.host'));
+        self::assertSame(['db' => ['main' => ['host' => 'a']]], $source);
+    }
+
+    #[Test]
+    #[TestWith([1.5])]
+    public function fractionalOffsetDoesNotReachANestedValue(mixed $offset): void
+    {
+        $storage = new Storage([1 => [5 => 'x']]);
+
+        self::assertFalse($storage->offsetExists($offset));
+        self::assertNull($storage->offsetGet($offset));
+
+        $storage->offsetUnset($offset);
+
+        self::assertSame([1 => [5 => 'x']], $storage->all());
     }
 }

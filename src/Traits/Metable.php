@@ -33,6 +33,9 @@ trait Metable
         return Arr::get($this->meta, $key, $default);
     }
 
+    /**
+     * @param bool $removeNull Leave a null out: what the key holds already stays.
+     */
     public function setMetaAttribute(string $key, mixed $value, bool $removeNull = false): static
     {
         if ($value !== null || !$removeNull) {

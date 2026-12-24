@@ -13,7 +13,6 @@ class UnknownMethodException extends BadMethodCallException implements Exception
 {
     public function __construct(protected(set) string $method, ?string $message = null)
     {
-        $this->method = $method;
         parent::__construct($message ?? ($this->getName() . ": $this->method"));
     }
 

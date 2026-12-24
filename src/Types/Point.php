@@ -28,6 +28,7 @@ class Point implements Jsonable, Arrayable
     /**
      * @return array{float, float}
      */
+    #[\Override]
     public function toArray(): array
     {
         return [
@@ -57,7 +58,8 @@ class Point implements Jsonable, Arrayable
      *
      * @return string|null
      */
-    public function toJson($options = 320): ?string
+    #[\Override]
+    public function toJson(int $options = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE): ?string
     {
         return Json::encode(
             [
@@ -73,6 +75,7 @@ class Point implements Jsonable, Arrayable
      *
      * @return Jsonable|null `null` when the JSON does not describe a point
      */
+    #[\Override]
     public static function fromJson(?string $string): ?Jsonable
     {
         $array = Json::decode($string);
@@ -93,7 +96,7 @@ class Point implements Jsonable, Arrayable
      */
     public function toPgDB(): string
     {
-        return '(' . $this->x . ',' . $this->y . ')';
+        return (string)Arr::toPostgresPoint($this->toArray());
     }
 
     /**

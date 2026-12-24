@@ -19,12 +19,6 @@ parameters:
 			path: tests/FuncTest.php
 
 		-
-			message: '#^Unable to resolve the template type T in call to static method Php\\Support\\Func\:\:instance\(\)$#'
-			identifier: argument.templateType
-			count: 1
-			path: tests/FuncTest.php
-
-		-
 			message: '#^Call to function is_object\(\) with Php\\Support\\Types\\Point will always evaluate to true\.$#'
 			identifier: function.alreadyNarrowedType
 			count: 1
@@ -49,26 +43,8 @@ parameters:
 			path: tests/Helpers/ArrTest.php
 
 		-
-			message: '#^Method Php\\Support\\Interfaces\\Jsonable@anonymous/Helpers/ArrTest\.php\:125\:\:fromJson\(\) never returns null so it can be removed from the return type\.$#'
-			identifier: return.unusedType
-			count: 1
-			path: tests/Helpers/ArrTest.php
-
-		-
-			message: '#^Method Php\\Support\\Interfaces\\Jsonable@anonymous/Helpers/ArrTest\.php\:279\:\:fromJson\(\) never returns null so it can be removed from the return type\.$#'
-			identifier: return.unusedType
-			count: 1
-			path: tests/Helpers/ArrTest.php
-
-		-
 			message: '#^Parameter \#2 \$func of static method Php\\Support\\Helpers\\Arr\:\:map\(\) expects Closure\(array\<''a''\|''b'', 1\|2\>\)\: array\<mixed\>, Closure\(mixed, mixed\)\: mixed given\.$#'
 			identifier: argument.type
-			count: 1
-			path: tests/Helpers/ArrTest.php
-
-		-
-			message: '#^Property class@anonymous/Helpers/ArrTest\.php\:1972\:\:\$secret is never read, only written\.$#'
-			identifier: property.onlyWritten
 			count: 1
 			path: tests/Helpers/ArrTest.php
 
@@ -133,24 +109,6 @@ parameters:
 			path: tests/StorageTest.php
 
 		-
-			message: '#^Call to static method PHPUnit\\Framework\\Assert\:\:assertNull\(\) with null will always evaluate to true\.$#'
-			identifier: staticMethod.alreadyNarrowedType
-			count: 1
-			path: tests/StorageTest.php
-
-		-
-			message: '#^Offset ''first'' on Php\\Support\\Storage\<\*NEVER\*, \*NEVER\*\> in isset\(\) always exists and is always null\.$#'
-			identifier: isset.offset
-			count: 1
-			path: tests/StorageTest.php
-
-		-
-			message: '#^Php\\Support\\Storage\<\*NEVER\*, \*NEVER\*\> does not accept int\.$#'
-			identifier: offsetAssign.valueType
-			count: 1
-			path: tests/StorageTest.php
-
-		-
 			message: '#^Call to static method PHPUnit\\Framework\\Assert\:\:assertFalse\(\) with false will always evaluate to false\.$#'
 			identifier: staticMethod.impossibleType
 			count: 1
@@ -159,12 +117,6 @@ parameters:
 		-
 			message: '#^Cannot access property \$value on string\.$#'
 			identifier: property.nonObject
-			count: 1
-			path: tests/Structures/Collections/ArrayCollectionTest.php
-
-		-
-			message: '#^Parameter \#1 \$callback of method Php\\Support\\Structures\\Collections\\ArrayCollection\<int,array\<string, int\>\>\:\:sortBy\(\) expects array\<array\{string, string\}\|\(callable\(array\{n\: int\}, array\{n\: int\}\)\: mixed\)\|\(callable\(array\{n\: int\}, int\)\: mixed\)\|string\>\|\(callable\(array\{n\: int\}, array\{n\: int\}\)\: mixed\)\|\(callable\(array\{n\: int\}, int\)\: mixed\)\|string, array\{array\{Closure\(mixed, mixed\)\: int\<\-1, 1\>\}\} given\.$#'
-			identifier: argument.type
 			count: 1
 			path: tests/Structures/Collections/ArrayCollectionTest.php
 
@@ -187,44 +139,14 @@ parameters:
 			path: tests/Structures/Collections/ArrayCollectionTest.php
 
 		-
-			message: '#^Unable to resolve the template type U in call to method Php\\Support\\Structures\\Collections\\ArrayCollection\<int,ArrayObject\<string, int\|string\>\>\:\:mapByKey\(\)$#'
-			identifier: argument.templateType
-			count: 1
-			path: tests/Structures/Collections/ArrayCollectionTest.php
-
-		-
-			message: '#^Unable to resolve the template type U in call to method Php\\Support\\Structures\\Collections\\ArrayCollection\<int,array\<string, int\>\>\:\:mapByKey\(\)$#'
-			identifier: argument.templateType
-			count: 1
-			path: tests/Structures/Collections/ArrayCollectionTest.php
-
-		-
-			message: '#^Unable to resolve the template type U in call to method Php\\Support\\Structures\\Collections\\ArrayCollection\<int,array\<string, int\|string\>\>\:\:mapByKey\(\)$#'
-			identifier: argument.templateType
-			count: 2
-			path: tests/Structures/Collections/ArrayCollectionTest.php
-
-		-
-			message: '#^Unable to resolve the template type U in call to method Php\\Support\\Structures\\Collections\\ArrayCollection\<int,stdClass\>\:\:mapByKey\(\)$#'
-			identifier: argument.templateType
-			count: 2
-			path: tests/Structures/Collections/ArrayCollectionTest.php
-
-		-
-			message: '#^Unable to resolve the template type U in call to method Php\\Support\\Structures\\Collections\\ArrayCollection\<int,string\>\:\:mapByKey\(\)$#'
-			identifier: argument.templateType
-			count: 1
-			path: tests/Structures/Collections/ArrayCollectionTest.php
-
-		-
 			message: '#^Call to static method PHPUnit\\Framework\\Assert\:\:assertFalse\(\) with false will always evaluate to false\.$#'
 			identifier: staticMethod.impossibleType
 			count: 1
 			path: tests/Structures/Collections/HashCollectionTest.php
 
 		-
-			message: '#^Call to static method PHPUnit\\Framework\\Assert\:\:assertNull\(\) with null will always evaluate to true\.$#'
-			identifier: staticMethod.alreadyNarrowedType
+			message: '#^Parameter \#1 \$offset of method Php\\Support\\Structures\\Collections\\HashCollection\<\*NEVER\*,object\>\:\:offsetUnset\(\) expects string, int given\.$#'
+			identifier: argument.type
 			count: 1
 			path: tests/Structures/Collections/HashCollectionTest.php
 

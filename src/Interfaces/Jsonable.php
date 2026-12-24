@@ -27,5 +27,5 @@ interface Jsonable
      *
      * @return string|null
      */
-    public function toJson($options = 320): ?string;
+    public function toJson(int $options = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE): ?string;
 }

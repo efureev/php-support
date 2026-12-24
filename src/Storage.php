@@ -26,7 +26,11 @@ use Traversable;
  */
 class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializable, Arrayable
 {
-    /** @var array<TKey, TValue> */
+    /**
+     * Takes the name for itself: `$storage->data` is the whole array, not the value stored under `data`.
+     *
+     * @var array<TKey, TValue>
+     */
     public private(set) array $data = [];
 
     /**
@@ -34,7 +38,7 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
      */
     public function __construct(array $init = [])
     {
-        $this->data = $init;
+        $this->data = Arr::withoutReferences($init);
     }
 
     /**
@@ -84,6 +88,7 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
      *
      * @return array<TKey, TValue>
      */
+    #[\Override]
     public function toArray(): array
     {
         return $this->data;
@@ -108,13 +113,46 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
     /**
      * Merge the given data in, recursively. Existing keys are overwritten.
      *
+     * Nested maps are merged key by key, so an empty array changes nothing in a map. A nested list is
+     * replaced, and replaces what was there, as a whole. So is a nested object, another storage included.
+     * Values under integer keys that are already taken at the top level are appended.
+     *
      * @param array<array-key, mixed>|self<array-key, mixed> $data
      */
     public function merge(array|self $data): static
     {
-        $this->data = Arr::merge($this->data, $data instanceof self ? $data->all() : $data);
+        $merged = $this->data;
+
+        foreach ($data instanceof self ? $data->all() : $data as $key => $value) {
+            if (is_int($key) && array_key_exists($key, $merged)) {
+                $merged[] = $value;
+            } else {
+                $merged[$key] = self::mergeValue($merged[$key] ?? null, $value);
+            }
+        }
+
+        /** @var array<TKey, TValue> $merged */
+        $this->data = $merged;
 
         return $this;
+    }
+
+    private static function mergeValue(mixed $current, mixed $value): mixed
+    {
+        if (
+            !is_array($current) || array_is_list($current)
+            || !is_array($value) || ($value !== [] && array_is_list($value))
+        ) {
+            return $value;
+        }
+
+        $current = Arr::withoutReferences($current);
+
+        foreach ($value as $key => $item) {
+            $current[$key] = self::mergeValue($current[$key] ?? null, $item);
+        }
+
+        return $current;
     }
 
     /**
@@ -144,6 +182,7 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
     /**
      * @return Traversable<TKey, TValue>
      */
+    #[\Override]
     public function getIterator(): Traversable
     {
         return new ArrayIterator($this->data);
@@ -169,30 +208,51 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
         $this->remove($name);
     }
 
+    #[\Override]
     public function offsetExists(mixed $offset): bool
     {
-        return $this->exist($offset);
+        return $this->exist((string)Arr::toKey($offset), self::separatorFor($offset));
     }
 
+    #[\Override]
     public function offsetGet(mixed $offset): mixed
     {
-        return $this->get($offset);
+        return $this->get((string)Arr::toKey($offset), null, self::separatorFor($offset));
     }
 
+    #[\Override]
     public function offsetSet(mixed $offset, mixed $value): void
     {
-        $this->set((string)$offset, $value);
+        if ($offset === null) {
+            $this->data[] = $value;
+
+            return;
+        }
+
+        $this->set((string)Arr::toKey($offset), $value, self::separatorFor($offset));
     }
 
+    #[\Override]
     public function offsetUnset(mixed $offset): void
     {
-        $this->remove($offset);
+        $this->remove((string)Arr::toKey($offset), self::separatorFor($offset));
+    }
+
+    /**
+     * The dot of a fraction does not make a path of it.
+     *
+     * @return non-empty-string
+     */
+    private static function separatorFor(mixed $offset): string
+    {
+        return is_float($offset) ? "\0" : '.';
     }
 
     /**
      * Number of top-level keys. Nested values created through the dot notation are not counted;
      * use {@see self::countRecursive()} for that.
      */
+    #[\Override]
     public function count(): int
     {
         return count($this->data);
@@ -218,6 +278,7 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
         return $count($this->data);
     }
 
+    #[\Override]
     public function __toString(): string
     {
         return (string)Json::encode($this->data);
@@ -226,6 +287,7 @@ class Storage implements ArrayAccess, Countable, IteratorAggregate, JsonSerializ
     /**
      * @return array<TKey, TValue>
      */
+    #[\Override]
     public function jsonSerialize(): array
     {
         return $this->data;

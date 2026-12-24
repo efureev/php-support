@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Php\Support\Traits;
 
 use ArrayAccess;
+use Php\Support\Func;
 use Php\Support\Helpers\Arr;
-use Php\Support\Helpers\Json;
 use Php\Support\Storage;
 
 /**
@@ -17,34 +17,42 @@ use Php\Support\Storage;
  */
 trait UseStorage
 {
-    // phpcs:disable PSR2.Classes.PropertyDeclaration -- PHPCS 4.0 doesn't yet support PHP 8.4 property hooks.
+    // phpcs:disable PSR2.Classes.PropertyDeclaration -- PHPCS 4.0 does not support property hooks yet
     private Storage $storage {
-        get {
-            return $this->storage ??= new Storage();
-        }
+        get => $this->storage ??= new Storage();
     }
     // phpcs:enable PSR2.Classes.PropertyDeclaration
 
     /**
-     * A declared but uninitialized typed property must not shadow the storage:
-     * `property_exists()` alone is true for it and reading such a property is a fatal error.
+     * Whether a name belongs to a property that can be read. One without a value yet, a static one or
+     * one private to a subclass must not shadow the storage: `property_exists()` alone is true for them,
+     * and reading them is an error.
      */
     protected function propertyExists(string $name): bool
     {
-        return $name !== 'storage'
-            && property_exists($this, $name)
-            && (new \ReflectionProperty($this, $name))->isInitialized($this);
-    }
+        $property = $name === 'storage' ? null : Func::accessibleProperty($this, $name, self::class);
 
+        return $property !== null && Func::hasValue($this, $property);
+    }
 
     public function set(string $name, mixed $value): void
     {
-        if ($this->propertyExists($name)) {
+        if ($this->propertyExists($name) || $this->propertyAwaitsValue($name)) {
             $this->$name = $value;
             return;
         }
 
         $this->storage->set($name, $value);
+    }
+
+    /**
+     * A property that cannot be read, not initialised yet or with a `set` hook only, takes a value all the same.
+     */
+    private function propertyAwaitsValue(string $name): bool
+    {
+        $property = $name === 'storage' ? null : Func::accessibleProperty($this, $name, self::class);
+
+        return $property !== null && !Func::hasValue($this, $property);
     }
 
     public function get(string $name, mixed $default = null): mixed
@@ -83,7 +91,7 @@ trait UseStorage
 
     public function offsetExists(mixed $key): bool
     {
-        return $this->propExists($key);
+        return is_float($key) ? isset($this->storage[$key]) : $this->propExists((string)Arr::toKey($key));
     }
 
     public function propExists(string $name): bool
@@ -93,16 +101,29 @@ trait UseStorage
 
     public function offsetGet(mixed $key): mixed
     {
-        return $this->get($key);
+        return is_float($key) ? $this->storage[$key] : $this->get((string)Arr::toKey($key));
     }
 
     public function offsetSet(mixed $key, mixed $value): void
     {
-        $this->set($key, $value);
+        if ($key === null || is_float($key)) {
+            $this->storage[$key] = $value;
+
+            return;
+        }
+
+        $this->set((string)Arr::toKey($key), $value);
     }
 
     public function offsetUnset(mixed $key): void
     {
-        unset($this->$key);
+        if (is_float($key)) {
+            unset($this->storage[$key]);
+
+            return;
+        }
+
+        // not `unset($this->$key)`: in here that would reach the private property of the trait itself
+        $this->__unset((string)Arr::toKey($key));
     }
 }
