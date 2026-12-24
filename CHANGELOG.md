@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 - Support PHP 8.6 and test on it: the whole suite, PHPStan included, runs on 8.5 and 8.6
 - Add a Docker environment for development: `make test` checks both PHP versions side by side with nothing but Docker on the host
 - Add `RecursionException`, a kind of `InvalidValueException`, for a value that contains itself
+- Add `docs/`, a reference with a page per area and an index of all methods. The readme keeps what a newcomer needs
+- Describe the upgrade from 6.1 in `UPGRADE.md`
 
 ### Changed
 
@@ -46,6 +48,7 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 - `Arr::dataToArray` walks nested values itself and does not call a method overriding it for them
 - `HashCollection` gives a numeric key as a string to every callback and in `keys()`, as its types declare. It used to be an `int`: a callback that asks for `int $key` now fails
 - The package calls its own helpers through `Func`, so a global function of the same name declared by another package cannot change how it works
+- `Jsonable::toJson` declares `int $options`. A class that implements it without the type needs no change
 
 ### Fixed
 

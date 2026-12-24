@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64" role="img">
+  <title>PHP Support</title>
+  <!-- An array literal on two lines: "[ value" over "value ]" -->
+  <path fill="#5f7b84" d="M4 4H28V12H12V28H28V36H4ZM60 60H36V52H52V36H36V28H60Z"/>
+  <path fill="#db7a00" d="M36 4H60V20H36ZM4 44H28V60H4Z"/>
+</svg>
