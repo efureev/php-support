@@ -1994,4 +1994,17 @@ final class ArrTest extends TestCase
             self::assertSame($source[$key], $value);
         }
     }
+
+    #[Test]
+    public function fromPostgresArrayReadsAnUnclosedNestedArrayOnce(): void
+    {
+        // the elements before the array that is cut off
+        self::assertSame(['a'], Arr::fromPostgresArray('{a,{b,c'));
+        self::assertSame([[1, 2]], Arr::fromPostgresArray('{{1,2},{3'));
+        self::assertSame([], Arr::fromPostgresArray('{{1,2'));
+
+        // each open brace used to double the time: 40 of them took hours
+        self::assertSame([], Arr::fromPostgresArray(str_repeat('{', 5000)));
+        self::assertSame(['a'], Arr::fromPostgresArray('{a,' . str_repeat('{b,', 5000)));
+    }
 }

@@ -373,8 +373,17 @@ class Arr
             }
 
             if ($ch === $braceOpen) {
-                $v        = self::fromPostgresArray($s, $i, $i);
-                $hasValue = true;
+                $nestedEnd = null;
+                $v         = self::fromPostgresArray($s, $i, $nestedEnd);
+                $hasValue  = true;
+
+                // Without a closing brace the nested call has read the text to its end. Reading it once more
+                // here, and on every level above, would double the time with each open brace
+                if ($nestedEnd === null && $braceOpen === '{') {
+                    break;
+                }
+
+                $i = $nestedEnd ?? $i;
                 continue;
             }
 
