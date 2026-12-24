@@ -64,7 +64,7 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 - Fix `ArrayCollection::diff`, `intersect` and `Arr::duplicates` taking all nested arrays for equal, and failing on objects without a string form: those are compared by identity
 - Fix `ArrayCollection::diff`, `intersect` and `zip` losing elements of a generator that repeats its string keys
 - Fix `sort`, `sortDesc`, `sortBy`, `min` and `max` of the collections and `Arr::sortRecursive` giving an arbitrary order of enums, on their own or inside of an array: they go by their values
-- Fix `sortBy` with several fields ignoring the rest of them after a comparator that returns `0.0`, `null` or `false`, and rejecting a callable array
+- Fix `sortBy` with several fields ignoring the rest of them after a comparator that returns `0.0`, `null` or `false`, and failing on `[$object, 'method']`
 - Fix `sortBy` with several fields ignoring `descending`, the direction of a callback and `ASC` in capitals, which sorted the other way round
 - Fix `Arr::fillKeysByValues` and `ArrayCollection::flip` losing elements that are fractions, `null` or enums
 - Fix `pluck` and `keyBy` not finding a property of an object when its name has a dot

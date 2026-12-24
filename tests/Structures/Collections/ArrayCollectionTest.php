@@ -1484,8 +1484,31 @@ final class ArrayCollectionTest extends TestCase
     {
         $rows = new ArrayCollection([['a' => 2], ['a' => 1], ['a' => 3]]);
 
-        self::assertSame([1, 2, 3], $rows->sortBy([[self::class, 'compareByA']])->pluck('a')->all());
+        self::assertSame([1, 2, 3], $rows->sortBy([[$this, 'compareByA']])->pluck('a')->all());
         self::assertSame([3, 2, 1], $rows->sortBy([[[self::class, 'compareByA'], 'desc']])->pluck('a')->all());
+    }
+
+    #[Test]
+    public function sortByNeverCallsAPairOfStrings(): void
+    {
+        // a field and a direction often come from a request: they must not choose a method to run
+        $rows   = new ArrayCollection([['a' => 2], ['a' => 1]]);
+        $caught = 0;
+
+        foreach ([false, true] as $descending) {
+            try {
+                $rows->sortBy([[self::class, 'failWhenCalled']], descending: $descending);
+            } catch (InvalidParamException) {
+                $caught++;
+            }
+        }
+
+        self::assertSame(2, $caught);
+    }
+
+    public static function failWhenCalled(): int
+    {
+        self::fail('A pair of strings was called');
     }
 
     /**

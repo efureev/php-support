@@ -738,7 +738,8 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      * A callback on its own returns the value to sort by. In a list a callback compares two elements,
      * and a field or a callback may have a direction: `['name', ['price', 'desc']]`. That is a boolean
      * (true for ascending), `asc` or `desc`, `SORT_ASC` or `SORT_DESC`, or a case of the `SortDirection`
-     * enum of PHP 8.6.
+     * enum of PHP 8.6. A pair of strings is always a field and a direction, so a static method goes in as
+     * `Foo::compare(...)`.
      *
      * @param SortComparisons|(callable(T, TKey): mixed)|string $callback
      * @param int $options Flags of {@see asort()}; several fields are always compared with `<=>`.
@@ -808,7 +809,8 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
             ];
         }
 
-        if (is_callable($comparison)) {
+        // never a pair of strings: a field and a direction from a request would choose a method to run
+        if (is_object($comparison[0]) && is_callable($comparison)) {
             return [
                 $comparison,
                 $default,
