@@ -4,7 +4,8 @@
 
 | Version | PHP       | Supported          |
 |---------|-----------|--------------------|
-| 6.x     | 8.5, 8.6  | :white_check_mark: |
+| 7.x     | 8.5, 8.6  | :white_check_mark: |
+| 6.x     | 8.5       | :white_check_mark: |
 | 5.x     | 8.4, 8.5  | :white_check_mark: |
 | 4.x     | 8.1 - 8.3 | security fixes     |
 | <= 3.x  | <= 8.0    | :x:                |
