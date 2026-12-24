@@ -42,7 +42,8 @@ final class Func
     }
 
     /**
-     * Get an item from an array or object using "dot" notation.
+     * Get an item from an array or object using "dot" notation. An exact key wins over the path, as in
+     * {@see Arr::get()}; a path given as an array is always a path.
      *
      * `*` fans out over an iterable, collecting the remaining path from every element.
      *
@@ -54,6 +55,16 @@ final class Func
     {
         if ($key === null) {
             return $target;
+        }
+
+        if (is_string($key) && str_contains($key, '.')) {
+            if (Arr::accessible($target) && Arr::exists($target, $key)) {
+                return $target[$key];
+            }
+
+            if (is_object($target) && self::isReadable($target, $key)) {
+                return $target->{$key};
+            }
         }
 
         $key = is_array($key) ? $key : explode('.', (string)$key);

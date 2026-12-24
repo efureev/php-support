@@ -46,9 +46,17 @@ Func::dataGet($order, 'customer.email', 'none');  // 'none'
 Func::dataGet($order, ['customer', 'name']);      // 'Ada'
 ```
 
-It differs from [`Arr::get`](./arrays.md#get) in three ways: it reads public properties of objects,
-it knows the asterisk, and it does not look for an exact key `a.b` first. To reach such a key pass
-the path as an array, `['a.b']`. A private or protected property counts as missing.
+It differs from [`Arr::get`](./arrays.md#get) in two ways: it reads public properties of objects, and
+it knows the asterisk. A private or protected property counts as missing.
+
+As in `Arr::get`, an exact key at the top wins over a path. A path given as an array is always a path:
+
+```php
+$prices = ['a.b' => 1, 'a' => ['b' => 2]];
+
+Func::dataGet($prices, 'a.b');       // 1
+Func::dataGet($prices, ['a', 'b']);  // 2
+```
 
 ### value
 

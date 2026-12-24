@@ -132,8 +132,8 @@ Point::fromArray([1, 2])->toArray();                          // [1.0, 2.0]
   `fromArray` throws `InvalidParamException` if there are not exactly two elements.
 - `calcDistance` is the distance on a plane, in the units of the coordinates. It is not a distance
   on the surface of the Earth.
-- `json_encode($point)` knows nothing of `toJson()` and writes `x` and `y` for a `GeoPoint` too. Use
-  `toJson()` or [`Json::encode`](./json.md#encode-encodeorthrow).
+- `json_encode($point)` gives the same as `toJson()`. For a `GeoPoint` that is the work of
+  `jsonSerialize()`: a class that extends it to write other names has to override this method.
 
 ```php
 Point::calcDistance(new Point(0, 0), new Point(3, 4));  // 5.0

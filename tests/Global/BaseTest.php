@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Php\Support\Tests\Global;
 
+use Php\Support\Helpers\Arr;
 use Php\Support\Structures\Collections\ArrayCollection;
 use Php\Support\Tests\Helpers\PropertyVisibility;
 use Php\Support\Traits\Maker;
@@ -382,6 +383,32 @@ final class BaseTest extends TestCase
 
         $collection = new ArrayCollection([['name' => 'a']]);
         self::assertSame(['a'], dataGet(['users' => $collection], 'users.*.name'));
+    }
+
+    #[Test]
+    public function dataGetPrefersAnExactKeyToAPath(): void
+    {
+        $target = [
+            'a.b'       => 1,
+            'a'         => ['b' => 2],
+            'n.l'       => null,
+            'rows.*.id' => 'rule',
+            'rows'      => [['id' => 3]],
+        ];
+
+        foreach ([$target, (object)$target, new ArrayCollection($target)] as $source) {
+            self::assertSame(1, dataGet($source, 'a.b'));
+            self::assertNull(dataGet($source, 'n.l', 'def'), 'a key that holds null is there');
+            self::assertSame('rule', dataGet($source, 'rows.*.id'));
+
+            // an array is always a path
+            self::assertSame(2, dataGet($source, ['a', 'b']));
+            self::assertSame([3], dataGet($source, ['rows', '*', 'id']));
+        }
+
+        // the same choice as Arr::get() makes: only at the top
+        self::assertSame(Arr::get(['x' => $target], 'x.a.b'), dataGet(['x' => $target], 'x.a.b'));
+        self::assertSame(2, dataGet(['x' => $target], 'x.a.b'));
     }
 
     #[Test]

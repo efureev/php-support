@@ -142,4 +142,5 @@ static Jsonable::fromJson(string $string): ?Jsonable
 ```
 
 The collections and `Storage` are `Arrayable`, [`Point`](./postgresql.md#point-geopoint) is both.
-PHP itself knows neither of the two: `json_encode()` needs `JsonSerializable`.
+PHP itself knows neither of the two: `json_encode()` needs `JsonSerializable`, which the collections and
+`GeoPoint` implement as well.

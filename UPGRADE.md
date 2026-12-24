@@ -12,9 +12,10 @@ fixes, is in the [changelog](./CHANGELOG.md).
 The examples share these imports:
 
 ```php
+use Php\Support\{Func, Storage};
 use Php\Support\Helpers\{Arr, Bit, Json, Number, Str};
-use Php\Support\Storage;
 use Php\Support\Structures\Collections\{ArrayCollection, HashCollection};
+use Php\Support\Types\GeoPoint;
 ```
 
 ### Check these first
@@ -99,11 +100,13 @@ function of that name. Pass a function as `strtolower(...)`.
 (new ArrayCollection([(object)['price' => 5], (object)['price' => 7]]))->sum('price');  // 6.1: 0   next: 12
 ```
 
-**A field with a dot in its name wins over a path** in `keyBy`, `pluck` and `sortBy` with several
-fields, as in `Arr::get()`:
+**A field with a dot in its name wins over a path** in `keyBy`, `pluck`, `sortBy` with several
+fields and `Func::dataGet()`, as in `Arr::get()`. For the path pass an array to `dataGet()`:
 
 ```php
-Arr::pluck([['a.b' => 1, 'a' => ['b' => 2]]], 'a.b');  // 6.1: [2]   next: [1]
+Arr::pluck([['a.b' => 1, 'a' => ['b' => 2]]], 'a.b');        // 6.1: [2]   next: [1]
+Func::dataGet(['a.b' => 1, 'a' => ['b' => 2]], 'a.b');       // 6.1: 2   next: 1
+Func::dataGet(['a.b' => 1, 'a' => ['b' => 2]], ['a', 'b']);  // 2 in both
 ```
 
 **A fraction stays a fraction when it becomes a key**, so `1.2` and `1.9` are two groups:
@@ -130,12 +133,23 @@ Json::encode(['status' => Status::Draft]);
 // 6.1: '{"status":{"name":"Draft","value":"draft"}}'   next: '{"status":"draft"}'
 ```
 
+**`json_encode()` writes a `GeoPoint` as `toJson()` does**, with `longitude` and `latitude`. If something
+reads `x` and `y` from that JSON, change it, or encode a `Point`. `GeoPoint` is `JsonSerializable` now,
+which `Json::encode()` asks before `toJson()`: a class of yours that extends `GeoPoint` and overrides
+`toJson()` has to override `jsonSerialize()` instead.
+
+```php
+json_encode(new GeoPoint(37.6, 55.7));
+// 6.1: '{"x":37.6,"y":55.7}'   next: '{"longitude":37.6,"latitude":55.7}'
+```
+
 ### Strings and numbers
 
 ```php
 Str::toSnake('a1b2c3');                                         // 6.1: 'a_1_b2c_3'   next: 'a_1_b_2_c_3'
 Str::toCamel('مرحبا');                                          // 6.1: ''   next: 'مرحبا'
 Str::toLowerCamel('_UserId');                                   // 6.1: 'UserId'   next: 'userId'
+Str::truncate('The quick brown fox', 9);                        // 6.1: 'The...'   next: 'The quick...'
 Str::ucFirst('ß');                                              // 6.1: 'SS'   next: 'Ss'
 Str::replaceByTemplate('{a}', ['{a}' => '{b}', '{b}' => 'x']);  // 6.1: 'x'   next: '{b}'
 Number::safeInt("5\n");                                         // 6.1: 5   next: "5\n"

@@ -49,6 +49,9 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 - `Arr::dataToArray` walks nested values itself and does not call a method overriding it for them
 - `HashCollection` gives a numeric key as a string to every callback and in `keys()`, as its types declare. It used to be an `int`: a callback that asks for `int $key` now fails
 - The package calls its own helpers through `Func`, so a global function of the same name declared by another package cannot change how it works
+- `Str::truncate` keeps a last word that fits: `The quick brown fox` cut at 9 gives `The quick...` instead of `The...`
+- `Func::dataGet` prefers an exact key to a path, like `Arr::get`: `a.b` of `['a.b' => 1]` used to be missing. A path given as an array is always a path
+- `json_encode` writes a `GeoPoint` with `longitude` and `latitude`, like `toJson` and `Json::encode`, instead of `x` and `y`. The class implements `JsonSerializable`, so a child that writes other names overrides `jsonSerialize` rather than `toJson`
 - `Jsonable::toJson` declares `int $options`. A class that implements it without the type needs no change
 
 ### Fixed

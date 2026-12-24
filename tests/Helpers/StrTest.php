@@ -660,6 +660,21 @@ final class StrTest extends TestCase
 
 
     #[Test]
+    public function truncateKeepsALastWordThatFits(): void
+    {
+        self::assertSame('The quick...', Str::truncate('The quick brown fox', 9));
+        self::assertSame('The quick brown...', Str::truncate('The quick brown fox', 15));
+        self::assertSame('Привет мир...', Str::truncate('Привет мир всем', 10));
+
+        // one character less, and the word does not fit
+        self::assertSame('The...', Str::truncate('The quick brown fox', 8));
+        self::assertSame('Привет...', Str::truncate('Привет мир всем', 9));
+        // no space is left at the end
+        self::assertSame('The...', Str::truncate('The quick', 4));
+        self::assertSame('The...', Str::truncate('The  quick', 4));
+    }
+
+    #[Test]
     public function truncate(): void
     {
         self::assertEquals(
