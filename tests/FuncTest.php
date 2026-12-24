@@ -304,4 +304,35 @@ final class FuncTest extends TestCase
         self::assertSame('ArrayObject@anonymous', Func::classBasename($object));
         self::assertSame('', Func::classNamespace($object));
     }
+
+    #[Test]
+    public function valueCallsOnlyWhatIsAFunctionItself(): void
+    {
+        $object = new \stdClass();
+
+        self::assertSame('phpversion', Func::value('phpversion'));
+        self::assertSame($object, Func::value($object));
+    }
+
+    #[Test]
+    public function isTrueReturnsNullOnlyWhenAskedTo(): void
+    {
+        self::assertFalse(Func::isTrue(null));
+        self::assertFalse(Func::isTrue('neither'));
+        self::assertNull(Func::isTrue(null, true));
+        self::assertNull(Func::isTrue('neither', true));
+        self::assertFalse(Func::isTrue('no', true));
+    }
+
+    #[Test]
+    public function mapValueKeepsKeys(): void
+    {
+        $twice = static function () {
+            yield 'a' => 1;
+            yield 'a' => 2;
+        };
+
+        self::assertSame([5 => 'x'], Func::mapValue(static fn($value) => $value, [5 => 'x']));
+        self::assertSame(['a' => 2], Func::mapValue(static fn($value) => $value, $twice()));
+    }
 }

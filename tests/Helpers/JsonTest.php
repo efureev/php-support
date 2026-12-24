@@ -447,4 +447,112 @@ final class JsonTest extends TestCase
         );
         self::assertSame('{"a":{"b":{"c":1}}}', Json::encode($data, JSON_PARTIAL_OUTPUT_ON_ERROR, 1));
     }
+
+    #[Test]
+    public function slashesAndLettersAreNotEscapedByDefault(): void
+    {
+        self::assertSame('"a/я"', Json::encode('a/я'));
+        self::assertSame('"a/я"', Json::encodeOrThrow('a/я'));
+        self::assertSame("[\n    \"a/я\"\n]", Json::prettyPrint(['a/я']));
+    }
+
+    #[Test]
+    public function theDepthByDefaultIsThatOfTheBuiltInFunctions(): void
+    {
+        $outcome = static function (callable $call): mixed {
+            try {
+                return $call();
+            } catch (InvalidValueException) {
+                return null;
+            }
+        };
+
+        foreach ([510, 511, 512, 513] as $levels) {
+            $json  = str_repeat('[', $levels) . str_repeat(']', $levels);
+            $array = json_decode($json, true, 1000);
+
+            $encoded = json_encode($array) ?: null;
+            $decoded = json_decode($json, true);
+
+            self::assertSame($encoded, Json::encode($array), "$levels levels");
+            self::assertSame($encoded, $outcome(static fn() => Json::encodeOrThrow($array)), "$levels levels");
+            self::assertSame(json_encode($array, JSON_PRETTY_PRINT) ?: null, Json::prettyPrint($array));
+
+            self::assertSame($decoded, Json::decode($json), "$levels levels");
+            self::assertSame($decoded, $outcome(static fn() => Json::decodeOrThrow($json)), "$levels levels");
+            self::assertSame($decoded !== null, Json::isValid($json), "$levels levels");
+        }
+
+        // the limits are between these numbers of levels
+        self::assertNotFalse(json_encode(json_decode(str_repeat('[', 511) . str_repeat(']', 511))));
+        self::assertNull(json_decode(str_repeat('[', 513) . str_repeat(']', 513)));
+    }
+
+    #[Test]
+    public function objectsCountAsLevelsLikeInJsonEncode(): void
+    {
+        $itself = new class implements \JsonSerializable {
+            public mixed $child = null;
+
+            public function jsonSerialize(): static
+            {
+                return $this;
+            }
+        };
+
+        foreach ([new \stdClass(), $itself] as $prototype) {
+            foreach ([510, 511, 512, 513, 514] as $levels) {
+                $value = [];
+
+                for ($i = 1; $i < $levels; $i++) {
+                    $object        = clone $prototype;
+                    $object->child = $value;
+                    $value         = $object;
+                }
+
+                self::assertSame(json_encode($value) ?: null, Json::encode($value), "$levels levels");
+            }
+        }
+    }
+
+    #[Test]
+    public function datesAreWrittenAsJsonEncodeWritesThem(): void
+    {
+        foreach ([new \DateTimeZone('UTC'), new \DateTimeImmutable('2026-01-02'), new \DateInterval('P1D')] as $date) {
+            self::assertSame(json_encode($date), Json::encode($date));
+        }
+    }
+
+    #[Test]
+    public function exceptionsTellWhatWentWrong(): void
+    {
+        try {
+            Json::encodeOrThrow(NAN);
+            self::fail('NAN has no JSON');
+        } catch (InvalidValueException $e) {
+            self::assertSame('Unable to encode value as JSON: ' . $e->getPrevious()?->getMessage(), $e->getMessage());
+        }
+
+        try {
+            Json::decodeOrThrow('{');
+            self::fail('The JSON is cut off');
+        } catch (InvalidValueException $e) {
+            self::assertSame('Unable to decode JSON: ' . $e->getPrevious()?->getMessage(), $e->getMessage());
+            self::assertNotSame('', $e->getPrevious()?->getMessage());
+        }
+
+        try {
+            Json::decodeOrThrow('');
+            self::fail('An empty string is not JSON');
+        } catch (InvalidValueException $e) {
+            self::assertSame('Unable to decode an empty string as JSON', $e->getMessage());
+        }
+
+        $cycle       = new \stdClass();
+        $cycle->self = $cycle;
+
+        $this->expectExceptionMessageMatches('/Recursion detected: stdClass contains itself$/');
+
+        Json::encodeOrThrow($cycle);
+    }
 }

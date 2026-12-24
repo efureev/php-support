@@ -1219,4 +1219,141 @@ final class StrTest extends TestCase
         self::assertSame('EDWARD', Str::removeAccents('ĘDWARD', 'pl'));
         self::assertSame('JOVAN', Str::removeAccents('ЈОВАН', 'sr'));
     }
+
+    #[Test]
+    public function lengthsAreCountedInCharacters(): void
+    {
+        self::assertSame('Привет', Str::truncate('Привет', 6));
+        self::assertSame('Привет', Str::limit('Привет', 6));
+        self::assertSame('Привет...', Str::limit('Привет, мир', 6));
+        self::assertSame('Пр**ет', Str::mask('Привет', '*', 2, 2));
+        self::assertSame('Прив**', Str::mask('Привет', '*', -2));
+    }
+
+    #[Test]
+    public function lengthMayBeOne(): void
+    {
+        self::assertSame('a...', Str::truncate('ab cd', 1));
+        self::assertSame('a...', Str::limit('ab', 1));
+    }
+
+    #[Test]
+    public function limitTakesAHundredCharactersByDefault(): void
+    {
+        self::assertSame(str_repeat('a', 100), Str::limit(str_repeat('a', 100)));
+        self::assertSame(str_repeat('a', 100) . '...', Str::limit(str_repeat('a', 101)));
+    }
+
+    #[Test]
+    public function maskRepeatsTheFirstCharacter(): void
+    {
+        self::assertSame('•••', Str::mask('abc', '•'));
+        self::assertSame('***', Str::mask('abc', '*-'));
+        // an index before the start is the start
+        self::assertSame('***', Str::mask('abc', '*', -10));
+    }
+
+    #[Test]
+    public function partsAreCutByCharacters(): void
+    {
+        self::assertSame('мир → все', Str::after('Привет → мир → все', ' → '));
+        self::assertSame('Привет', Str::before('Привет → мир → все', ' → '));
+        self::assertSame('Анна', Str::between('имя: «Анна», да', '«', '»'));
+        self::assertSame('c', Str::between('ab[c]d', '[', ']'));
+    }
+
+    #[Test]
+    public function removeMultiSpaceLeavesOneSpace(): void
+    {
+        self::assertSame('a b c', Str::removeMultiSpace("a  \t b\nc"));
+    }
+
+    #[Test]
+    public function slugWritesTheFirstDigitAsAWord(): void
+    {
+        self::assertSame('7-wonders', Str::slugifyWithFormat('7 wonders'));
+        self::assertSame('seven-wonders', Str::slugifyWithFormat('7 wonders', firstLetterOnly: true));
+        self::assertSame('seven', Str::slugifyWithFormat('7', firstLetterOnly: true));
+        self::assertSame('a7', Str::slugifyWithFormat('a7', firstLetterOnly: true));
+    }
+
+    #[Test]
+    public function slugCollapsesASeparatorThatTheFormatLetsThrough(): void
+    {
+        // a dot is a dot, not any character
+        self::assertSame('a.b', Str::slugifyWithFormat('.a..b.', '.', '([^a-z.]+)'));
+        // two different characters make one separator
+        self::assertSame('a-=b', Str::slugifyWithFormat('a-=-=b', '-=', '([^a-z=\-]+)'));
+        // a run of one character is trimmed even when it is shorter
+        self::assertSame('a--b', Str::slugifyWithFormat('-a b-', '--', '([^a-z\-]+)'));
+        // one made of letters cannot be told from the text
+        self::assertSame('xaxxb', Str::slugifyWithFormat('xa xb', 'x'));
+    }
+
+    #[Test]
+    public function uuidIsRandomInEveryBitThatIsFree(): void
+    {
+        $sixth  = [];
+        $eighth = [];
+        $pairs  = 0;
+
+        for ($i = 0; $i < 3000; $i++) {
+            $bytes = (string)hex2bin(str_replace('-', '', Str::uuid()));
+
+            self::assertSame(16, strlen($bytes));
+
+            $sixth[ord($bytes[6])]  = true;
+            $eighth[ord($bytes[8])] = true;
+
+            // a byte is not made of its neighbour
+            $pairs += (int)((ord($bytes[6]) & 15) === (ord($bytes[5]) & 15));
+            $pairs += (int)((ord($bytes[6]) & 15) === (ord($bytes[7]) & 15));
+            $pairs += (int)((ord($bytes[8]) & 63) === (ord($bytes[7]) & 63));
+            $pairs += (int)((ord($bytes[8]) & 63) === (ord($bytes[9]) & 63));
+        }
+
+        ksort($sixth);
+        ksort($eighth);
+
+        self::assertSame(range(0x40, 0x4F), array_keys($sixth));
+        self::assertSame(range(0x80, 0xBF), array_keys($eighth));
+        // about 470 by chance
+        self::assertLessThan(1500, $pairs);
+    }
+
+    #[Test]
+    public function ulidBeginsWithTheCurrentTime(): void
+    {
+        $before = substr(Str::ulid((int)floor(microtime(true) * 1000)), 0, 10);
+        $ulid   = substr(Str::ulid(), 0, 10);
+        $after  = substr(Str::ulid((int)ceil(microtime(true) * 1000)), 0, 10);
+
+        self::assertGreaterThanOrEqual($before, $ulid);
+        self::assertLessThanOrEqual($after, $ulid);
+        self::assertStringStartsWith('0000000000', Str::ulid(0));
+    }
+
+    #[Test]
+    public function cachesOfWordsStayWithinTheirLimit(): void
+    {
+        Str::clearCache();
+
+        for ($i = 0; $i <= Str::CACHE_LIMIT + 1; $i++) {
+            $word = 'word' . strtr((string)$i, '0123456789', 'abcdefghij');
+
+            self::assertSame(ucfirst($word), Str::toCamel($word));
+            self::assertSame($word, Str::toSnake($word));
+        }
+
+        foreach (['camelCache', 'delimitedCache'] as $name) {
+            $cache = new \ReflectionProperty(Str::class, $name)->getValue();
+
+            self::assertIsArray($cache);
+            self::assertLessThanOrEqual(Str::CACHE_LIMIT, count($cache));
+            // it makes room for more than one word, and keeps the newest
+            self::assertGreaterThan(Str::CACHE_LIMIT / 3, count($cache));
+        }
+
+        Str::clearCache();
+    }
 }

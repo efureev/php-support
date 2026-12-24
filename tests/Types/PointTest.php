@@ -128,4 +128,11 @@ final class PointTest extends TestCase
 
         self::assertEquals($point, Point::castFromDatabase($point->toPgDB()));
     }
+
+    #[Test]
+    public function fromJsonNeedsBothCoordinates(): void
+    {
+        self::assertNull(Point::fromJson('{"x":1}'));
+        self::assertNull(Point::fromJson('5'));
+    }
 }

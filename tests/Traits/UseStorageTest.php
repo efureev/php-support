@@ -303,4 +303,26 @@ final class UseStorageTest extends TestCase
         self::assertFalse($subject->offsetExists($offset));
         self::assertSame([5 => 'nested'], $subject->get('1'));
     }
+
+    public function testAPropertyIsNotCopiedToTheStorage(): void
+    {
+        $subject = new class {
+            use UseStorage;
+
+            public ?string $name = null;
+
+            /**
+             * @return list<bool>
+             */
+            public function stored(): array
+            {
+                return array_map($this->storage->exist(...), ['name', 'other']);
+            }
+        };
+
+        $subject->set('name', 'a');
+        $subject->set('other', 'b');
+
+        self::assertSame([false, true], $subject->stored());
+    }
 }

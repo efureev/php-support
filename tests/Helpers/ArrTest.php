@@ -2780,4 +2780,129 @@ final class ArrTest extends TestCase
         // a closure has none and is wrapped
         self::assertCount(1, Arr::toArray(static fn() => 1));
     }
+
+    #[Test]
+    public function toPostgresArrayWritesAFloatWithAsFewDigitsAsItNeeds(): void
+    {
+        self::assertSame('{9.95,0.30000000000000004}', Arr::toPostgresArray([9.95, 0.1 + 0.2]));
+    }
+
+    #[Test]
+    public function fromPostgresArrayTellsWhereAnArrayWithBoundsEnds(): void
+    {
+        $end = null;
+
+        self::assertSame([10, 20], Arr::fromPostgresArray('[0:1]={10,20} tail', 0, $end));
+        self::assertSame(12, $end);
+    }
+
+    #[Test]
+    public function fromPostgresArrayReadsAnExponentAsAFloat(): void
+    {
+        self::assertSame([1200000.0, 12.5], Arr::fromPostgresArray('{12e5,12.5}'));
+    }
+
+    #[Test]
+    public function fromPostgresArrayRejectsATextThatEndsWithABackslash(): void
+    {
+        $this->expectException(InvalidParamException::class);
+
+        Arr::fromPostgresArray('{"a\\');
+    }
+
+    #[Test]
+    public function fromPostgresPointReadsASignedInfinity(): void
+    {
+        self::assertSame([INF, -INF], Arr::fromPostgresPoint('(+inf,-Infinity)'));
+    }
+
+    #[Test]
+    public function hasAndRemoveLookAtEveryKey(): void
+    {
+        $array = [
+            'a' => 1,
+            'b' => 2,
+            'c' => 3,
+        ];
+
+        self::assertTrue(Arr::has($array, ['a', 'b']));
+        self::assertFalse(Arr::has($array, ['a', 'missing']));
+
+        Arr::remove($array, ['a', 'b']);
+
+        self::assertSame(['c' => 3], $array);
+    }
+
+    #[Test]
+    public function duplicatesTellsNestedValuesApart(): void
+    {
+        self::assertSame([], Arr::duplicates([[1, 2], [3, 2]]));
+        self::assertSame([], Arr::duplicates([['a' => 1], ['b' => 1]]));
+        self::assertSame([1 => [1, 2]], Arr::duplicates([[1, 2], [1, 2], [1, 2]]));
+
+        // cases of different enums, one of them inside an array
+        self::assertSame([], Arr::duplicates([IntEnum::ONE, PureEnum::First, [IntEnum::ONE], [PureEnum::First]]));
+        self::assertSame([1 => PureEnum::First], Arr::duplicates([PureEnum::First, PureEnum::First]));
+    }
+
+    #[Test]
+    public function fillKeysByValuesTakesValuesInTheirOrder(): void
+    {
+        self::assertSame(['a' => 1, 'b' => 2], Arr::fillKeysByValues(['a', 'b'], ['x' => 1, 'y' => 2]));
+    }
+
+    #[Test]
+    public function randomTakesUpToTheWholeArray(): void
+    {
+        $array = [
+            'a' => 1,
+            'b' => 2,
+        ];
+
+        self::assertSame([1, 2], Arr::random($array, 2));
+        self::assertSame($array, Arr::random($array, 2, true));
+        self::assertSame([5], Arr::random(['a' => 5], 1));
+        self::assertSame(['a' => 5], Arr::random(['a' => 5], 1, true));
+        self::assertSame(5, Arr::random(['a' => 5]));
+    }
+
+    #[Test]
+    public function pluckTakesAnAsteriskForAKeyWhenThereIsOne(): void
+    {
+        self::assertSame([1], Arr::pluck([['*' => 1, 'a' => 2]], '*'));
+    }
+
+    #[Test]
+    public function flattenStopsAtTheGivenDepth(): void
+    {
+        $nested = [
+            1,
+            [
+                2,
+                [
+                    3,
+                    [
+                        4,
+                        [5],
+                    ],
+                ],
+            ],
+        ];
+
+        self::assertSame([1, 2, [3, [4, [5]]]], Arr::flatten($nested, 1));
+        self::assertSame([1, 2, 3, [4, [5]]], Arr::flatten($nested, 2));
+    }
+
+    #[Test]
+    public function sortRecursiveOrdersEnumsOfAList(): void
+    {
+        self::assertSame(
+            [
+                LevelEnum::Low,
+                LevelEnum::Mid,
+                LevelEnum::High,
+            ],
+            Arr::sortRecursive([LevelEnum::High, LevelEnum::Low, LevelEnum::Mid])
+        );
+    }
 }

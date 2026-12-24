@@ -324,4 +324,47 @@ final class NumberTest extends TestCase
         self::assertSame('-111th', Number::ordinal(-111));
         self::assertSame('-1st', Number::ordinal(-1));
     }
+
+    #[Test]
+    public function safeIntReadsSignsAndLeadingZeros(): void
+    {
+        self::assertSame(12, Number::safeInt('0000000000000000000012'));
+        self::assertSame(-9007199254740991, Number::safeInt('-9007199254740991'));
+        self::assertSame(95, Number::safeInt('95'));
+        // longer than the limit, though its first digits are smaller
+        self::assertSame('10000000000000000', Number::safeInt('10000000000000000'));
+    }
+
+    #[Test]
+    public function formatTakesNegativeDecimalsForNone(): void
+    {
+        self::assertSame('1 235', Number::format(1234.5));
+        self::assertSame('1 234', Number::format(1234, -2));
+    }
+
+    #[Test]
+    public function clampAcceptsARangeOfOneValue(): void
+    {
+        self::assertSame(3, Number::clamp(5, 3, 3));
+    }
+
+    #[Test]
+    public function humanizeRoundsToThePrecision(): void
+    {
+        self::assertSame('1.6 KB', Number::humanize(1590));
+        self::assertSame('2 KB', Number::humanize(1590, 0));
+        self::assertSame('2 KB', Number::humanize(1590, -1));
+        // bytes have no fraction: these two are rounded before the unit is chosen
+        self::assertSame('1023 B', Number::humanize(1023.2));
+        self::assertSame('1 KB', Number::humanize(1023.6));
+    }
+
+    #[Test]
+    public function ordinalLooksAtTheLastTwoDigits(): void
+    {
+        self::assertSame('100th', Number::ordinal(100));
+        self::assertSame('101st', Number::ordinal(101));
+        self::assertSame('111th', Number::ordinal(111));
+        self::assertSame('122nd', Number::ordinal(122));
+    }
 }
