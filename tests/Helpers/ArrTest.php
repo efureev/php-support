@@ -2619,6 +2619,53 @@ final class ArrTest extends TestCase
     }
 
     #[Test]
+    public function fromPostgresArrayRejectsAMalformedLiteral(): void
+    {
+        $malformed = [
+            // cut off: the last element used to disappear
+            '{1,2',
+            '{',
+            '{"a',
+            '{"a"',
+            '{{1,2}',
+            '{{1,2},{3',
+            '[0:1]={1,2',
+            // something next to a nested array
+            '{{1}x}',
+            '{x{1}}',
+            '{{1}{2}}',
+            '{{1}"a"}',
+            // each brace used to double the time
+            str_repeat('{', 5000),
+            // and took memory until there was none
+            str_repeat('{', 513) . str_repeat('}', 513),
+        ];
+
+        foreach ($malformed as $literal) {
+            try {
+                $result = Arr::fromPostgresArray($literal);
+            } catch (InvalidParamException $e) {
+                self::assertSame('s', $e->name);
+                continue;
+            }
+
+            self::fail(substr($literal, 0, 20) . ' was read as ' . json_encode($result));
+        }
+
+        // the same parser with other braces
+        $this->expectException(InvalidParamException::class);
+        Arr::fromPostgresArrayWithBraces("['a','b'", braces: ['[', ']']);
+    }
+
+    #[Test]
+    public function fromPostgresArrayAllowsSpacesAroundNestedArrays(): void
+    {
+        self::assertSame([[1], [2, 3]], Arr::fromPostgresArray('{ {1} , {2,3} }'));
+        self::assertSame([[[1]], [[2]]], Arr::fromPostgresArray("{{{1}},\n{{2}}}"));
+        self::assertCount(1, Arr::fromPostgresArray(str_repeat('{', 512) . '1' . str_repeat('}', 512)));
+    }
+
+    #[Test]
     public function pointOfSpecialNumbersSurvivesTheRoundTrip(): void
     {
         self::assertSame([INF, -INF], Arr::fromPostgresPoint(Arr::toPostgresPoint([INF, -INF])));

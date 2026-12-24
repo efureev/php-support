@@ -452,6 +452,8 @@ class Arr
      * @param array{string,string} $braces
      *
      * @return array<int, mixed>
+     *
+     * @throws InvalidParamException on a literal that is cut off or malformed
      */
     public static function fromPostgresArrayWithBraces(
         ?string $s,
@@ -462,13 +464,30 @@ class Arr
             '}',
         ]
     ): array {
+        return empty($s) || $s[0] !== $braces[0] ? [] : self::parsePostgresArray($s, $start, $end, $braces);
+    }
+
+    /**
+     * @param array{string,string} $braces
+     *
+     * @return array<int, mixed>
+     */
+    private static function parsePostgresArray(
+        string $s,
+        int $start,
+        ?int &$end,
+        array $braces,
+        int $depth = 1
+    ): array {
+        // far more than the 6 dimensions of PostgreSQL, and still little memory
+        if ($depth > 512) {
+            throw new InvalidParamException('Malformed array literal: more than 512 levels', 's');
+        }
+
         [
             $braceOpen,
             $braceClose,
         ] = $braces;
-        if (empty($s) || $s[0] !== $braceOpen) {
-            return [];
-        }
 
         // PostgreSQL quotes with `"` only: an apostrophe is a part of the text, as in {it's}.
         // Other braces belong to other notations, ['a','b'] for one, where it is a quote as well.
@@ -504,11 +523,15 @@ class Arr
                     $return[] = $v;
                 }
                 $end = $i;
-                break;
+
+                return array_map(
+                    static fn($item) => is_string($item) ? self::castPostgresNumber($item) : $item,
+                    $return
+                );
             }
 
-            if ($ch === $braceOpen) {
-                $v        = self::fromPostgresArrayWithBraces($s, $i, $i, $braces);
+            if ($ch === $braceOpen && is_string($v) && trim($v) === '') {
+                $v        = self::parsePostgresArray($s, $i, $i, $braces, $depth + 1);
                 $hasValue = true;
                 continue;
             }
@@ -518,6 +541,15 @@ class Arr
                 $v        = '';
                 $hasValue = false;
                 continue;
+            }
+
+            // only spaces may stand next to a nested array
+            if (is_array($v) && ctype_space($ch)) {
+                continue;
+            }
+
+            if (is_array($v) || $ch === $braceOpen) {
+                throw new InvalidParamException("Malformed array literal: unexpected text at offset $i", 's');
             }
 
             if (str_contains($quotes, $ch)) {
@@ -531,7 +563,7 @@ class Arr
             $hasValue = true;
         }
 
-        return array_map(static fn($item) => is_string($item) ? self::castPostgresNumber($item) : $item, $return);
+        throw new InvalidParamException("Malformed array literal: '$braceClose' is missing", 's');
     }
 
     private static function castPostgresNumber(string $value): int|float|string
@@ -553,6 +585,8 @@ class Arr
      * @param ?int $end
      *
      * @return array<int, mixed>
+     *
+     * @throws InvalidParamException on a literal that is cut off or malformed
      */
     public static function fromPostgresArray(?string $s, int $start = 0, ?int &$end = null): array
     {
