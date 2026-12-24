@@ -47,8 +47,9 @@ make mutation FILTER=src/Helpers/Str.php   # one file, and every change that wen
 ```
 
 Infection changes `src/` in small ways, one at a time, and runs the tests: at least one of them has to
-fail. The report is in `storage/mutation/infection.html`. CI fails when the tests notice less than the
-share set by `minMsi` in `infection.json5`.
+fail. The report is in `storage/mutation/infection.html`. CI runs it when `src/`, `tests/` or the
+setup of the tests changes, and fails when the tests notice less than the share set by `minMsi` in
+`infection.json5`.
 
 When a change goes unnoticed, look at what it breaks for a user, and write a test for that. When it
 breaks nothing, leave it: a test that only repeats the code is of no use. `minMsi` may grow, not shrink.

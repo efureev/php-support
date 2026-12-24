@@ -1,0 +1,65 @@
+name: Mutation testing
+
+# Takes several minutes, so it only runs for what can change its result: a pull request that touches
+# nothing but the documentation goes without it. The filter works for a whole workflow, not for a job,
+# hence a file of its own.
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'composer.json'
+      - 'phpunit.xml'
+      - 'infection.json5'
+      - '.github/workflows/mutation.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'composer.json'
+      - 'phpunit.xml'
+      - 'infection.json5'
+      - '.github/workflows/mutation.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  # a new push to a pull request supersedes the previous run; every commit of master has a group of
+  # its own, because a group keeps only one run waiting and would drop the ones in between
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # changes src/ in small ways and checks that the tests notice, see infection.json5
+  mutation:
+    name: Mutation testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Use PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, ctype, json, intl
+          coverage: pcov
+
+      - name: Install Composer dependencies
+        run: composer update --prefer-dist --no-interaction --no-progress
+
+      # without the annotations: they would name old findings in every pull request
+      - name: Infection
+        run: composer mutation -- --logger-github=false
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: ./storage/mutation
+          retention-days: 14
