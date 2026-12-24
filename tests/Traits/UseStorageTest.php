@@ -190,7 +190,7 @@ final class UseStorageTest extends TestCase
 
     public function testACloneCanBeGivenAStorageOfItsOwn(): void
     {
-        // the recipe from the readme: a trait cannot ship __clone() without colliding with others
+        // the recipe from docs/traits.md: a trait cannot ship __clone() without colliding with others
         $subject = new class {
             use UseStorage;
 

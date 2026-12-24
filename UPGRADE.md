@@ -1,5 +1,164 @@
 # Upgrade guide
 
+- [6.1 → next release](#61--next-release)
+- [5.x → 6.0](#5x--60)
+
+## 6.1 → next release
+
+PHP 8.6 is supported now, the other requirements are the same, and nothing is removed. What is
+different is the result for some inputs, listed here by area. The full list, with the plain bug
+fixes, is in the [changelog](./CHANGELOG.md).
+
+The examples share these imports:
+
+```php
+use Php\Support\Helpers\{Arr, Bit, Json, Number, Str};
+use Php\Support\Storage;
+use Php\Support\Structures\Collections\{ArrayCollection, HashCollection};
+```
+
+### Check these first
+
+**`sortBy()` and `groupBy()` never call an array of strings.** `['Foo', 'bar']` used to run
+`Foo::bar()` when there was such a method, now it always means two fields. Pass a static method as
+`Foo::bar(...)`. Closures, invokable objects and `[$object, 'method']` work as before.
+
+```php
+$rows->sortBy(['Foo', 'bar']);  // the fields Foo and bar
+$rows->sortBy(Foo::bar(...));   // the callback
+```
+
+**`HashCollection` gives keys to callbacks as strings**, and so does `keys()`. PHP stores the key
+`'10'` as an integer, and that is what the callbacks used to receive. Declare the parameter as
+`string $key`: with `int $key` they may fail.
+
+**`Storage::merge()` merges nested maps** instead of replacing them. To replace or to clear a map,
+use `set()`.
+
+```php
+$storage = new Storage(['db' => ['host' => 'a', 'port' => 5432]]);
+
+$storage->merge(['db' => ['host' => 'b']])->get('db.port');  // 6.1: null   next: 5432
+```
+
+**More things are errors.** These used to go on with a wrong result:
+
+| Call                                                                               | Now                                                   |
+|------------------------------------------------------------------------------------|-------------------------------------------------------|
+| `sortBy([['name', 'down']])`, an unknown direction                                 | `InvalidParamException`; it used to mean "descending" |
+| `ArrayCollection::flip()` with an array for an element                             | `InvalidParamException`; it used to skip it           |
+| `Str::ulid()` with a negative timestamp or a too big one                           | `InvalidParamException`                               |
+| `Bit` with a binary string that is wider than an integer or ends with a line break | `InvalidParamException`                               |
+| a wrong type for a property without a value, in a class with `UseStorage`          | `TypeError`; the value used to go to the storage      |
+
+### Arrays and `Storage`
+
+**`Arr::set()` and `Arr::remove()` go into nested `ArrayAccess` objects.** `Arr::set()` used to
+replace such an object with an array. Both now change the object itself, and `Storage` does the
+same.
+
+**`Arr::set()` writes to an exact top-level key**, the one `Arr::get()` reads:
+
+```php
+$config = ['db.host' => 'a'];
+
+Arr::set($config, 'db.host', 'b');
+// 6.1: ['db.host' => 'a', 'db' => ['host' => 'b']]   next: ['db.host' => 'b']
+```
+
+**`Arr::fromPostgresArray()` reads more literals correctly:**
+
+```php
+Arr::fromPostgresArray("{it's,ok}");  // 6.1: []   next: ["it's", 'ok']
+Arr::fromPostgresArray('{-5}');       // 6.1: [-5.0]   next: [-5]
+Arr::fromPostgresArray('{007}');      // 6.1: [7]   next: ['007']
+```
+
+**`Arr::flatten()` with a depth of 0 or less** returns the elements as they are. It used to flatten
+all levels.
+
+**`flatten()` goes into nested collections, `collapse()` accepts any iterable** as an element:
+
+```php
+$pairs = (new ArrayCollection([1, 2, 3]))->chunk(2);
+
+count($pairs->flatten());                              // 6.1: 2   next: 3
+Arr::collapse([[1], new HashCollection(['a' => 2])]);  // 6.1: [1]   next: [0 => 1, 'a' => 2]
+```
+
+### Fields, keys and groups
+
+**A string for `keyBy()` is always a field.** A field called `date` or `key` used to call the
+function of that name. Pass a function as `strtolower(...)`.
+
+**Names of fields work for objects everywhere:** in `sum`, `avg`, `min`, `max`, `median`, `sortBy`,
+`groupBy`, `countBy` and `unique`. The field of an object used to read as `null`.
+
+```php
+(new ArrayCollection([(object)['price' => 5], (object)['price' => 7]]))->sum('price');  // 6.1: 0   next: 12
+```
+
+**A field with a dot in its name wins over a path** in `keyBy`, `pluck` and `sortBy` with several
+fields, as in `Arr::get()`:
+
+```php
+Arr::pluck([['a.b' => 1, 'a' => ['b' => 2]]], 'a.b');  // 6.1: [2]   next: [1]
+```
+
+**A fraction stays a fraction when it becomes a key**, so `1.2` and `1.9` are two groups:
+
+```php
+$prices = new ArrayCollection([['price' => 1.2], ['price' => 1.9]]);
+
+$prices->keyBy('price')->getKeys();  // 6.1: [1]   next: ['1.2', '1.9']
+```
+
+### Enums and JSON
+
+**`Json::encode()` and `Arr::dataToArray()` write an enum as its value**, or as its name when it has
+none, instead of an array of both. An enum that implements `Arrayable`, `Jsonable` or
+`JsonSerializable` keeps that form.
+
+```php
+enum Status: string
+{
+    case Draft = 'draft';
+}
+
+Json::encode(['status' => Status::Draft]);
+// 6.1: '{"status":{"name":"Draft","value":"draft"}}'   next: '{"status":"draft"}'
+```
+
+### Strings and numbers
+
+```php
+Str::toSnake('a1b2c3');                                         // 6.1: 'a_1_b2c_3'   next: 'a_1_b_2_c_3'
+Str::toCamel('مرحبا');                                          // 6.1: ''   next: 'مرحبا'
+Str::toLowerCamel('_UserId');                                   // 6.1: 'UserId'   next: 'userId'
+Str::ucFirst('ß');                                              // 6.1: 'SS'   next: 'Ss'
+Str::replaceByTemplate('{a}', ['{a}' => '{b}', '{b}' => 'x']);  // 6.1: 'x'   next: '{b}'
+Number::safeInt("5\n");                                         // 6.1: 5   next: "5\n"
+```
+
+If you keep the results of `toSnake()` and the like for words with numbers in them, compare them
+before the upgrade.
+
+### The rest
+
+- `ArrayCollection::unless()` passes the value itself to the callbacks. It used to pass `true` or
+  `false`.
+- `ArrayCollection::mapByKey()` applies the callback even when no value name is given.
+- `Func::publicPropertyExists()` and `getPropertyValue()` find properties like `$user_id` and `$URL`
+  too: they try the name as it is before its lower camel form.
+- `Func::remoteStaticCallOrThrow()` without a class throws `InvalidValueException`, which is still a
+  `\RuntimeException`.
+- `Jsonable::toJson()` declares `int $options`. Classes that implement it without the type need no
+  change.
+- The string form of `ArrayCollection` ends with the id of the object instead of its hash.
+- `Arr::dataToArray()` does not call a method that overrides it for nested values.
+- The package does not call its own global functions any more. If you replaced one of them to change
+  how the package works, that has no effect.
+
 ## 5.x → 6.0
 
 ### Requirements

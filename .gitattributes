@@ -15,10 +15,11 @@
 /phpstan-tests.neon             export-ignore
 /phpstan-tests-baseline.neon    export-ignore
 /CONTRIBUTING.md                export-ignore
+/art                            export-ignore
 /.dockerignore                  export-ignore
 /Dockerfile                     export-ignore
 /Makefile                       export-ignore
 /compose.yaml                   export-ignore
 
-# LICENSE, readme.md, CHANGELOG.md, UPGRADE.md and SECURITY.md stay: they are small
-# and are the files someone reads from inside vendor/.
+# LICENSE, readme.md, docs/, CHANGELOG.md, UPGRADE.md and SECURITY.md stay: they are small
+# and are the files someone reads from inside vendor/. The pictures of the readme do not.

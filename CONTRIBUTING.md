@@ -51,6 +51,9 @@ if you see one from `vendor/`, it is not yours to fix.
   nothing else, and list entries must not end with punctuation.
 - **Behaviour changes belong under `Changed`**, not `Fixed`, even when the old
   behaviour was a bug. Someone is relying on it.
+- **The documentation changes together with the code.** Every public method has its signature, its
+  result and its edge cases on a page in [docs/](./docs/README.md), and a line in the index there. Run
+  the examples you write: the comment after a call is its exact result.
 
 ## Versioning
 
