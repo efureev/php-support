@@ -497,7 +497,8 @@ remoteStaticCallOrThrow, traitUsesRecursive, value, when
 **Exceptions** — ExceptionInterface, plus ConfigException, Exception, InvalidArgumentException,
 InvalidCallException, InvalidConfigException, InvalidParamException, InvalidValueException,
 MethodNotAllowedException, MissingClassException, MissingConfigException, MissingMethodException,
-MissingPropertyException, NotSupportedException, UnknownMethodException, UnknownPropertyException
+MissingPropertyException, NotSupportedException, RecursionException, UnknownMethodException,
+UnknownPropertyException
 
 **Enums** — casesToEscapeString, casesToString, fromName, hasName, hasValue, labels, names, random,
 toKeyValueArray, toValueKeyArray, tryFromName, values
@@ -512,9 +513,22 @@ toKeyValueArray, toValueKeyArray, tryFromName, values
 **Install `ext-intl` if you slugify non-Latin text.** Without it the bundled character maps cover
 Latin, Cyrillic and Greek, but not the `Œ`/`œ` ligature or CJK.
 
+**`Json::encode` writes an empty object as `[]`.** Objects are converted to arrays first, and an empty
+array has no way to tell it was an object.
+
 **`Arr::fromPostgresArray` cannot restore a `null`.** The writer emits the `NULL` keyword correctly,
 but the reader returns it as the string `'NULL'`, so a round trip is not value-preserving for null
 elements.
+
+**A clone of an object with `UseStorage` shares its storage.** Give it one of its own where that
+matters, in the class that has the `use UseStorage` line:
+
+```php
+public function __clone(): void
+{
+    $this->storage = clone $this->storage;
+}
+```
 
 **`Str` caches its case conversions** in a bounded, process-wide cache. Call `Str::clearCache()` in
 a long-running worker if you convert unbounded user input.

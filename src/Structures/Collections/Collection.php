@@ -99,9 +99,9 @@ interface Collection extends ReadableCollection, ArrayAccess
     /**
      * Group an associative array by a field or using a callback.
      *
-     * @param (callable(TValue, TKey): array-key)|string[]|string $groupBy
+     * @param (callable(TValue, TKey): mixed)|string[]|string $groupBy
      * @param bool $preserveKeys
-     * @phpstan-param (callable(TValue, TKey): array-key)|string[]|string $groupBy
+     * @phpstan-param (callable(TValue, TKey): mixed)|string[]|string $groupBy
      */
     public function groupBy(callable|array|string $groupBy, bool $preserveKeys = false): static;
 }

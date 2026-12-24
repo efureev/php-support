@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Php\Support\Helpers;
 
+use JsonException;
 use Php\Support\Exceptions\InvalidValueException;
+use Php\Support\Exceptions\RecursionException;
 
 use function json_decode;
 use function json_encode;
-use function json_last_error_msg;
+use function json_validate;
 
 class Json
 {
@@ -42,13 +44,24 @@ class Json
      *                       `JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE`.
      * @param int<1, max> $depth
      *
-     * @return string|null
+     * @return string|null `null` when the value cannot be encoded
+     *
+     * @throws JsonException instead of returning null, when the options include JSON_THROW_ON_ERROR
      */
-    public static function encode($value, int $options = 320, int $depth = 512): ?string
-    {
-        $value = Arr::dataToArray($value);
+    public static function encode(
+        $value,
+        int $options = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+        int $depth = 512
+    ): ?string {
+        try {
+            $json = json_encode(Arr::dataToArray($value), $options, $depth);
+        } catch (RecursionException $e) {
+            if (($options & JSON_THROW_ON_ERROR) !== 0) {
+                throw new JsonException($e->getMessage(), JSON_ERROR_RECURSION, $e);
+            }
 
-        $json = json_encode($value, $options, $depth);
+            return null;
+        }
 
         return $json === false ? null : $json;
     }
@@ -69,13 +82,8 @@ class Json
             return null;
         }
 
-        // @see https://www.php.net/manual/en/json.constants.php#constant.json-invalid-utf8-ignore
-        $validateOpts = Bit::checkFlag($options, JSON_INVALID_UTF8_IGNORE) ? JSON_INVALID_UTF8_IGNORE : 0;
-        if (!json_validate($json, $depth, $validateOpts)) {
-            return null;
-        }
-
-        return json_decode($json, $asArray, $depth, $options);
+        // a failure is reported as null here, decodeOrThrow() is the one that throws
+        return json_decode($json, $asArray, $depth, $options & ~JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -90,15 +98,24 @@ class Json
      *
      * @throws InvalidValueException when the value cannot be encoded
      */
-    public static function encodeOrThrow(mixed $value, int $options = 320, int $depth = 512): string
-    {
-        $json = static::encode($value, $options, $depth);
-
-        if ($json === null) {
-            throw new InvalidValueException('Unable to encode value as JSON: ' . json_last_error_msg());
+    public static function encodeOrThrow(
+        mixed $value,
+        int $options = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+        int $depth = 512
+    ): string {
+        try {
+            $json = static::encode($value, $options | JSON_THROW_ON_ERROR, $depth);
+        } catch (JsonException $e) {
+            // rethrow through the package hierarchy so ExceptionInterface still catches it
+            throw new InvalidValueException(
+                'Unable to encode value as JSON: ' . $e->getMessage(),
+                $e->getCode(),
+                $e
+            );
         }
 
-        return $json;
+        // only an overridden encode() can get here with a null
+        return $json ?? throw new InvalidValueException('Unable to encode value as JSON');
     }
 
     /**
@@ -126,7 +143,7 @@ class Json
 
         try {
             return json_decode($json, $asArray, $depth, $options | JSON_THROW_ON_ERROR);
-        } catch (\JsonException $e) {
+        } catch (JsonException $e) {
             // rethrow through the package hierarchy so ExceptionInterface still catches it
             throw new InvalidValueException('Unable to decode JSON: ' . $e->getMessage(), $e->getCode(), $e);
         }
@@ -145,8 +162,7 @@ class Json
 
     /**
      * Checks whether the given string is valid JSON.
-     */
-    /**
+     *
      * @param int<1, max> $depth
      */
     public static function isValid(?string $json, int $depth = 512): bool

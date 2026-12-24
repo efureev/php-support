@@ -194,14 +194,13 @@ interface ReadableCollection extends Countable, IteratorAggregate
     /**
      * Returns a new collection with Key = $keyName  and the elements returned by the function if it exists.
      *
+     * Without the function the value is the $valueName field, or the whole element when that is null too.
+     *
      * @param string $keyName
      * @param ?string $valueName
-     * @phpstan-param null|Closure(TValue,TKey):U $func
+     * @phpstan-param null|Closure(TValue,TKey):mixed $func
      *
      * @return ReadableCollection<int|string, mixed>
-     * @phpstan-return ReadableCollection<TKey, U>
-     *
-     * @phpstan-template U
      */
     public function mapByKey(string $keyName, ?string $valueName = null, ?Closure $func = null): ReadableCollection;
 

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Php\Support\Traits;
 
+use Php\Support\Func;
+
 /**
  * Trait TraitBooter
  */
@@ -27,11 +29,11 @@ trait TraitBooter
 
         $booted = [];
 
-        foreach ($traits = class_uses_recursive($class) as $trait) {
-            $method = 'boot' . class_basename($trait);
+        foreach ($traits = Func::classUsesRecursive($class) as $trait) {
+            $method = 'boot' . Func::classBasename($trait);
 
             if (!isset($booted[$method]) && method_exists($class, $method)) {
-                forward_static_call([$class, $method]);
+                static::$method();
 
                 $booted[$method] = true;
             }

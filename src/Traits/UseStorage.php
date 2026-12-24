@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace Php\Support\Traits;
 
 use ArrayAccess;
-use Php\Support\Helpers\Arr;
-use Php\Support\Helpers\Json;
 use Php\Support\Storage;
+use ReflectionProperty;
 
 /**
  * @template TKey of array-key
@@ -17,11 +16,9 @@ use Php\Support\Storage;
  */
 trait UseStorage
 {
-    // phpcs:disable PSR2.Classes.PropertyDeclaration -- PHPCS 4.0 doesn't yet support PHP 8.4 property hooks.
+    // phpcs:disable PSR2.Classes.PropertyDeclaration -- PHPCS 4.0 does not support property hooks yet
     private Storage $storage {
-        get {
-            return $this->storage ??= new Storage();
-        }
+        get => $this->storage ??= new Storage();
     }
     // phpcs:enable PSR2.Classes.PropertyDeclaration
 
@@ -33,7 +30,7 @@ trait UseStorage
     {
         return $name !== 'storage'
             && property_exists($this, $name)
-            && (new \ReflectionProperty($this, $name))->isInitialized($this);
+            && (new ReflectionProperty($this, $name))->isInitialized($this);
     }
 
 
@@ -83,7 +80,7 @@ trait UseStorage
 
     public function offsetExists(mixed $key): bool
     {
-        return $this->propExists($key);
+        return $this->propExists((string)$key);
     }
 
     public function propExists(string $name): bool
@@ -93,16 +90,23 @@ trait UseStorage
 
     public function offsetGet(mixed $key): mixed
     {
-        return $this->get($key);
+        return $this->get((string)$key);
     }
 
     public function offsetSet(mixed $key, mixed $value): void
     {
-        $this->set($key, $value);
+        if ($key === null) {
+            $this->storage[] = $value;
+
+            return;
+        }
+
+        $this->set((string)$key, $value);
     }
 
     public function offsetUnset(mixed $key): void
     {
-        unset($this->$key);
+        // not `unset($this->$key)`: in here that would reach the private property of the trait itself
+        $this->__unset((string)$key);
     }
 }

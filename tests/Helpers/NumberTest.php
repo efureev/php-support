@@ -278,4 +278,42 @@ final class NumberTest extends TestCase
         self::assertSame('-1st', Number::ordinal(-1));
         self::assertSame('0th', Number::ordinal(0));
     }
+
+    public function testIsIntegerHandlesFloatsBeyondTheIntRange(): void
+    {
+        // the round trip through (int) warns on these from PHP 8.5 on
+        self::assertFalse(Number::isInteger(1.0e20));
+        self::assertFalse(Number::isInteger(NAN));
+        self::assertFalse(Number::isInteger(INF));
+        self::assertFalse(Number::isInteger('99999999999999999999'));
+
+        self::assertTrue(Number::isInteger(5.0));
+        self::assertTrue(Number::isInteger(1.0e15), 'the string form "1.0E+15" used to make this false');
+        self::assertTrue(Number::isInteger((float)PHP_INT_MIN));
+        self::assertFalse(Number::isInteger((float)PHP_INT_MAX), 'rounds up to 2^63, one past the range');
+    }
+
+    public function testFormatKeepsLargeIntegersExact(): void
+    {
+        self::assertSame('9 007 199 254 740 993', Number::format(9007199254740993));
+        self::assertSame('9 223 372 036 854 775 807.00', Number::format(PHP_INT_MAX, 2));
+    }
+
+    public function testHumanizeEdges(): void
+    {
+        self::assertSame('1 B', Number::humanize(0.5));
+        self::assertSame('1 MB', Number::humanize(1048575), 'rounds up to 1024 KB, which is 1 MB');
+        self::assertSame('1023 B', Number::humanize(1023));
+
+        foreach (['KB', 'MB', 'GB', 'TB', 'PB'] as $power => $unit) {
+            self::assertSame("1 $unit", Number::humanize(1024 ** ($power + 1)));
+        }
+
+        self::assertSame('2048 PB', Number::humanize(1024 ** 5 * 2048));
+    }
+
+    public function testSafeIntDoesNotAcceptATrailingNewline(): void
+    {
+        self::assertSame("5\n", Number::safeInt("5\n"));
+    }
 }

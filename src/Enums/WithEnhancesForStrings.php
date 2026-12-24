@@ -20,12 +20,15 @@ trait WithEnhancesForStrings
     use WithEnhances;
 
     /**
-     * Joins the case values into a string, each wrapped in single quotes.
+     * Joins the case values into a string, each written as an SQL string literal.
      *
      * Handy for building an SQL IN list or an enum type definition.
      */
     public static function casesToEscapeString(string $delimiter = ', '): string
     {
-        return static::casesToString(static fn(self $enumItem) => "'$enumItem->value'", $delimiter);
+        return static::casesToString(
+            static fn(self $enumItem) => "'" . str_replace("'", "''", (string)$enumItem->value) . "'",
+            $delimiter
+        );
     }
 }

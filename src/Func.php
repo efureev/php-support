@@ -9,6 +9,8 @@ use Php\Support\Exceptions\MissingMethodException;
 use Php\Support\Helpers\Arr;
 use Php\Support\Helpers\Str;
 use Php\Support\Structures\Collections\ReadableCollection;
+use PropertyHookType;
+use ReflectionProperty;
 use RuntimeException;
 
 /**
@@ -80,9 +82,7 @@ final class Func
 
             if (Arr::accessible($target) && Arr::exists($target, $segment)) {
                 $target = $target[$segment];
-            } elseif (is_object($target) && self::objectHasValue($target, (string)$segment)) {
-                // property_exists() rather than isset(): a public property holding null exists,
-                // and returning $default for it confused "no such property" with "the value null"
+            } elseif (is_object($target) && self::isReadable($target, (string)$segment)) {
                 $target = $target->{$segment};
             } else {
                 return self::value($default);
@@ -93,13 +93,50 @@ final class Func
     }
 
     /**
-     * Whether the object exposes the given property, including one that holds null.
+     * Whether the property can be read from outside the object, including one that holds null.
      *
-     * Magic properties are covered by isset(), declared ones by property_exists().
+     * isset() covers public, hooked and magic properties, but not a null one - and for that
+     * property_exists() is too generous: it is also true for private, static and uninitialised
+     * properties, where the read itself is an error.
+     *
+     * Behind __get() a declared property counts as readable when the class has no __isset() to say
+     * otherwise, and when it holds null: the usual __isset() answers "no" for that as well.
+     *
+     * @internal
      */
-    private static function objectHasValue(object $target, string $property): bool
+    public static function isReadable(object $target, string $property): bool
     {
-        return property_exists($target, $property) || isset($target->{$property});
+        if (!property_exists($target, $property)) {
+            return isset($target->{$property});
+        }
+
+        $reflection = new ReflectionProperty($target, $property);
+
+        // even isset() is an error on a property that only has a `set` hook
+        if ($reflection->isVirtual() && !$reflection->hasHook(PropertyHookType::Get)) {
+            return false;
+        }
+
+        if (isset($target->{$property})) {
+            return true;
+        }
+
+        if ($reflection->isStatic()) {
+            return false;
+        }
+
+        if ($reflection->isPublic() && $reflection->isInitialized($target)) {
+            return true;
+        }
+
+        if (!method_exists($target, '__get')) {
+            return false;
+        }
+
+        return !method_exists($target, '__isset')
+            || (!$reflection->isVirtual()
+                && $reflection->isInitialized($target)
+                && $reflection->getRawValue($target) === null);
     }
 
     /**

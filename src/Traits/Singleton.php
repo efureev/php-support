@@ -25,12 +25,7 @@ trait Singleton
 
     public static function getInstance(): static
     {
-        $cls = static::class;
-        if (!isset(static::$instances[$cls])) {
-            static::$instances[$cls] = new static();
-        }
-
-        return static::$instances[$cls];
+        return static::$instances[static::class] ??= new static();
     }
 
     /**

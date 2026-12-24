@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace Php\Support\Tests\Helpers;
 
 use ArrayObject;
+use Php\Support\Exceptions\InvalidParamException;
+use Php\Support\Exceptions\InvalidValueException;
 use Php\Support\Helpers\Arr;
 use Php\Support\Helpers\Json;
 use Php\Support\Interfaces\Jsonable;
 use Php\Support\Structures\Collections\ArrayCollection;
+use Php\Support\Tests\Enums\data\IntEnum;
+use Php\Support\Tests\Enums\data\PureEnum;
+use Php\Support\Tests\Enums\data\StringsEnum;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -129,7 +134,7 @@ final class ArrTest extends TestCase
                 'test',
             ];
 
-            public static function fromJson(string $json): ?Jsonable
+            public static function fromJson(string $json): Jsonable
             {
                 return new self();
             }
@@ -283,7 +288,7 @@ final class ArrTest extends TestCase
                 'test',
             ];
 
-            public static function fromJson(string $json): ?Jsonable
+            public static function fromJson(string $json): Jsonable
             {
                 return new self();
             }
@@ -1972,7 +1977,7 @@ final class ArrTest extends TestCase
         $visibility = new class {
             public int $shown     = 1;
             protected int $hidden = 2;
-            private int $secret   = 3;
+            private int $secret   = 3; // @phpstan-ignore property.onlyWritten
         };
         self::assertSame(['shown' => 1], Arr::dataToArray($visibility), 'only public properties');
 
@@ -1993,5 +1998,405 @@ final class ArrTest extends TestCase
         foreach ($picked as $key => $value) {
             self::assertSame($source[$key], $value);
         }
+    }
+
+    #[Test]
+    public function removeLooksUpEveryKeyFromTheTop(): void
+    {
+        // after a nested key the lookup stayed inside that branch: 'z' used to remove 'x.z'
+        $array = [
+            'x' => [
+                'y' => 1,
+                'z' => 2,
+            ],
+            'z' => 3,
+        ];
+
+        Arr::remove($array, ['x.y', 'z']);
+
+        self::assertSame(['x' => ['z' => 2]], $array);
+    }
+
+    #[Test]
+    public function hasAcceptsIntegerKeys(): void
+    {
+        self::assertTrue(Arr::has(['a'], [0]));
+        self::assertFalse(Arr::has(['a'], [5]));
+    }
+
+    #[Test]
+    public function keyByTreatsAStringAsAFieldEvenWhenAFunctionHasThatName(): void
+    {
+        // is_callable('date') is true, so these used to call date() and key() with the row
+        self::assertSame(['d1'], array_keys(Arr::keyBy([['date' => 'd1']], 'date')));
+        self::assertSame(['k1'], array_keys(Arr::keyBy([['key' => 'k1']], 'key')));
+        self::assertSame(['v1'], array_keys(Arr::keyBy([['value' => 'v1']], 'value')));
+    }
+
+    /**
+     * @return array<string, array{mixed, int|string}>
+     */
+    public static function providerFieldAsKey(): array
+    {
+        return [
+            'null'        => [
+                null,
+                '',
+            ],
+            'true'        => [
+                true,
+                1,
+            ],
+            'whole float' => [
+                2.0,
+                2,
+            ],
+            'fraction'    => [
+                1.9,
+                '1.9',
+            ],
+            'backed enum' => [
+                StringsEnum::SHORT,
+                'short',
+            ],
+            'int enum'    => [
+                IntEnum::TWO,
+                2,
+            ],
+            'pure enum'   => [
+                PureEnum::First,
+                'First',
+            ],
+            'stringable'  => [
+                new StringableValue('s'),
+                's',
+            ],
+        ];
+    }
+
+    #[DataProvider('providerFieldAsKey')]
+    #[Test]
+    public function anyFieldValueCanBecomeAKey(mixed $value, int|string $expected): void
+    {
+        $rows = [
+            [
+                'k' => $value,
+                'v' => 'x',
+            ],
+        ];
+
+        self::assertSame([$expected => 'x'], Arr::pluck($rows, 'v', 'k'));
+        self::assertSame([$expected], array_keys(Arr::keyBy($rows, 'k')));
+    }
+
+    #[Test]
+    public function aValueThatCannotBeAKeyIsRejected(): void
+    {
+        $this->expectException(InvalidParamException::class);
+
+        Arr::keyBy([['k' => ['nested']]], 'k');
+    }
+
+    #[Test]
+    public function prependAcceptsANullKey(): void
+    {
+        self::assertSame(['' => 'b', 0 => 'a'], Arr::prepend(['a'], 'b', null));
+    }
+
+    #[Test]
+    public function flattenByZeroLevelsLeavesTheNestingAlone(): void
+    {
+        self::assertSame([1, [2, [3]]], Arr::flatten(['a' => 1, 'b' => [2, [3]]], 0));
+        self::assertSame([1, 2, [3]], Arr::flatten([1, [2, [3]]], 1.0));
+    }
+
+    #[Test]
+    public function readingHelpersDoNotWriteThroughReferences(): void
+    {
+        // `foreach ($rows as &$row)` leaves the last element a reference, and a by-reference loop
+        // inside a helper then wrote its result into the caller's array
+        $source = [
+            'object' => new ArrayCollection([1]),
+            'list'   => [
+                'b' => 3,
+                'a' => [
+                    2,
+                    1,
+                ],
+            ],
+        ];
+        $data   = $source;
+        foreach ($data as &$slot) {
+            $keep[] = &$slot;
+        }
+        unset($slot);
+
+        Arr::dataToArray($data);
+        Arr::toIndexedArray($data);
+        Arr::sortRecursive(['x' => &$data['list']]);
+
+        self::assertSame($source, $data);
+    }
+
+    #[Test]
+    public function dataToArrayConvertsEnumsToTheirValue(): void
+    {
+        self::assertSame(
+            [
+                'string' => 'short',
+                'int'    => 2,
+                'pure'   => 'First',
+            ],
+            Arr::dataToArray(
+                [
+                    'string' => StringsEnum::SHORT,
+                    'int'    => IntEnum::TWO,
+                    'pure'   => PureEnum::First,
+                ]
+            )
+        );
+    }
+
+    #[Test]
+    public function dataToArrayKeepsDates(): void
+    {
+        self::assertSame(
+            [
+                'date'          => '2026-01-02 03:04:05.000000',
+                'timezone_type' => 3,
+                'timezone'      => 'UTC',
+            ],
+            Arr::dataToArray(new \DateTimeImmutable('2026-01-02 03:04:05', new \DateTimeZone('UTC')))
+        );
+    }
+
+    #[Test]
+    public function dataToArrayRejectsACycleInsteadOfExhaustingTheMemory(): void
+    {
+        $parent        = new \stdClass();
+        $child         = new \stdClass();
+        $parent->child = $child;
+        $child->parent = $parent;
+
+        $this->expectException(InvalidValueException::class);
+
+        Arr::dataToArray($parent);
+    }
+
+    #[Test]
+    public function dataToArrayAllowsTheSameObjectTwice(): void
+    {
+        $shared    = new \stdClass();
+        $shared->a = 1;
+
+        self::assertSame([['a' => 1], ['a' => 1]], Arr::dataToArray([$shared, $shared]));
+    }
+
+    #[Test]
+    public function postgresArrayKeepsApostrophes(): void
+    {
+        // PostgreSQL quotes with `"` only, and the parser took an apostrophe for an opening quote
+        self::assertSame(["it's", 'ok'], Arr::fromPostgresArray("{it's,ok}"));
+        self::assertSame(["'tis", "that'"], Arr::fromPostgresArray("{'tis,that'}"));
+        self::assertSame(["rock'n'roll"], Arr::fromPostgresArray("{rock'n'roll}"));
+
+        foreach ([["it's", 'ok'], ["'quoted'"], ["'"], ["''", "a'"], ["'a, b'"]] as $case) {
+            self::assertSame($case, Arr::fromPostgresArray(Arr::toPostgresArray($case)));
+        }
+    }
+
+    #[Test]
+    public function postgresArrayKeepsIntegersIntact(): void
+    {
+        self::assertSame([-5, 0, 12], Arr::fromPostgresArray('{-5,0,12}'));
+        self::assertSame(
+            [
+                PHP_INT_MIN,
+                PHP_INT_MAX,
+            ],
+            Arr::fromPostgresArray('{' . PHP_INT_MIN . ',' . PHP_INT_MAX . '}')
+        );
+
+        // these used to come back as PHP_INT_MAX and as 7
+        self::assertSame(['99999999999999999999', '007'], Arr::fromPostgresArray('{99999999999999999999,007}'));
+        self::assertSame([1.5, -0.25, 1000.0], Arr::fromPostgresArray('{1.5,-0.25,1e3}'));
+    }
+
+    #[Test]
+    public function postgresFloatsAreWrittenWithoutRounding(): void
+    {
+        $floats = [
+            123456789012.345,
+            0.1 + 0.2,
+            1 / 3,
+            1.0e25,
+            -2.5e-10,
+        ];
+
+        foreach ($floats as $float) {
+            self::assertSame($float, (float)trim(Arr::toPostgresArray([$float]), '{}'));
+        }
+
+        self::assertSame('{1,0.1,1.0E+25}', Arr::toPostgresArray([1.0, 0.1, 1.0e25]));
+        self::assertSame('(37.61729990000001,1)', Arr::toPostgresPoint([37.61729990000001, 1.0]));
+    }
+
+    #[Test]
+    public function postgresPointIgnoresTheKeys(): void
+    {
+        self::assertSame('(1.5,2)', Arr::toPostgresPoint(['x' => 1.5, 'y' => 2]));
+    }
+
+    #[Test]
+    public function postgresArrayWritesEnums(): void
+    {
+        self::assertSame('{short,2,First}', Arr::toPostgresArray([StringsEnum::SHORT, IntEnum::TWO, PureEnum::First]));
+    }
+
+    #[Test]
+    public function customBracesApplyToNestedArrays(): void
+    {
+        self::assertSame([[1, 2], [3]], Arr::fromPostgresArrayWithBraces('[[1,2],[3]]', braces: ['[', ']']));
+    }
+
+    #[Test]
+    public function dataToArrayDoesNotTakeAReusedObjectIdForACycle(): void
+    {
+        // jsonSerialize() returns a temporary: once it is freed, PHP gives its id to the next one
+        $node = static fn(mixed $child) => new class ($child) implements \JsonSerializable {
+            public function __construct(private readonly mixed $child)
+            {
+            }
+
+            public function jsonSerialize(): object
+            {
+                return (object)['child' => $this->child];
+            }
+        };
+
+        self::assertSame(
+            [
+                'child' => [
+                    ['child' => ['child' => 1]],
+                    ['child' => 2],
+                ],
+            ],
+            Arr::dataToArray($node([$node($node(1)), $node(2)]))
+        );
+    }
+
+    #[Test]
+    public function dataToArrayOfADateSubclassKeepsItsPrivateFieldsPrivate(): void
+    {
+        $date = new class ('2026-01-02 UTC') extends \DateTimeImmutable {
+            public int $shown     = 1;
+            protected int $hidden = 2;
+        };
+
+        self::assertSame(['shown', 'date', 'timezone_type', 'timezone'], array_keys((array)Arr::dataToArray($date)));
+    }
+
+    #[Test]
+    public function aTraversableWithRepeatedKeysLosesNothing(): void
+    {
+        $generator = static function (): \Generator {
+            yield 1;
+            yield from [
+                2,
+                3,
+            ];
+            yield 'k' => 4;
+            yield 'k' => 5;
+        };
+
+        self::assertSame([1, 2, 3, 'k' => 5], Arr::toArray($generator()));
+        self::assertSame([1, 2, 3, 'k' => 5], Arr::dataToArray($generator()));
+    }
+
+    #[Test]
+    public function closeFloatsStayApartAsKeys(): void
+    {
+        self::assertSame(
+            [
+                '1234567890.12345',
+                '1234567890.12346',
+            ],
+            array_keys(Arr::keyBy([['k' => 1234567890.12345], ['k' => 1234567890.12346]], 'k'))
+        );
+    }
+
+    #[Test]
+    public function nanIsWrittenWithoutAWarning(): void
+    {
+        self::assertSame('{NaN,INF,-INF}', Arr::toPostgresArray([NAN, INF, -INF]));
+        self::assertSame(['NaN'], array_keys(Arr::keyBy([['k' => NAN]], 'k')));
+    }
+
+    #[Test]
+    public function removeAcceptsAnAbsentIntegerKey(): void
+    {
+        $array = [
+            'a',
+            'b',
+        ];
+
+        Arr::remove($array, [5, 0]);
+
+        self::assertSame([1 => 'b'], $array);
+    }
+
+    #[Test]
+    public function setAndRemoveGoIntoANestedArrayAccess(): void
+    {
+        // get() and has() always could; set() used to replace the object with an array
+        $collection = new ArrayCollection(['b' => 1, 'deep' => ['x' => 1, 'y' => 2]]);
+        $array      = ['a' => $collection];
+
+        Arr::set($array, 'a.c', 5);
+        Arr::set($array, 'a.deep.z', 3);
+        Arr::remove($array, ['a.b', 'a.deep.x']);
+
+        self::assertSame($collection, $array['a']);
+        self::assertSame(['deep' => ['y' => 2, 'z' => 3], 'c' => 5], $collection->all());
+    }
+
+    #[Test]
+    public function removeOfAnAbsentPathDoesNotTouchANestedObject(): void
+    {
+        $readOnly = new class (['b' => ['c' => 1]]) extends \ArrayObject {
+            public function offsetSet(mixed $key, mixed $value): void
+            {
+                throw new \LogicException('read-only');
+            }
+
+            public function offsetUnset(mixed $key): void
+            {
+                throw new \LogicException('read-only');
+            }
+        };
+
+        $array = [
+            'a' => $readOnly,
+            'z' => 1,
+        ];
+
+        Arr::remove($array, ['a.zz', 'a.b.zz', 'a.b.c.d', 'z']);
+
+        self::assertSame(['a' => $readOnly], $array);
+
+        $this->expectException(\LogicException::class);
+        Arr::remove($array, 'a.b.c');
+    }
+
+    #[Test]
+    public function removeFindsANullInsideANestedObject(): void
+    {
+        // isset() is false for it, while has() goes by offsetExists() and finds the key
+        $array = ['u' => new \ArrayObject(['nick' => null, 'id' => 1])];
+
+        self::assertTrue(Arr::has($array, 'u.nick'));
+        Arr::remove($array, 'u.nick');
+        self::assertFalse(Arr::has($array, 'u.nick'));
+        self::assertTrue(Arr::has($array, 'u.id'));
     }
 }

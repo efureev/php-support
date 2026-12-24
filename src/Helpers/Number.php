@@ -35,7 +35,7 @@ class Number
         }
 
         // Integer-like numeric string (no exponent / fractional part).
-        if (preg_match('/^[+-]?\d+$/', $value)) {
+        if (preg_match('/^[+-]?\d+$/D', $value)) {
             $digits = ltrim(ltrim($value, '+-'), '0');
 
             return self::isSafeMagnitude($digits === '' ? '0' : $digits)
@@ -62,13 +62,22 @@ class Number
         return strcmp($digits, $threshold) <= 0;
     }
 
+    /**
+     * Whether the value is an integer, or a string or float that is exactly one.
+     *
+     * A float outside the int range is not: casting it would give some other number.
+     */
     public static function isInteger(mixed $value): bool
     {
-        if (is_int($value)) {
-            return true;
-        }
-
-        return (is_string($value) || is_float($value)) && (string)$value === (string)(int)$value;
+        return match (true) {
+            is_int($value) => true,
+            // (float)PHP_INT_MIN is exactly -2^63, while 2^63 is already out of range
+            is_float($value) => floor($value) === $value
+                && $value >= (float)PHP_INT_MIN
+                && $value < -(float)PHP_INT_MIN,
+            is_string($value) => (string)(int)$value === $value,
+            default => false,
+        };
     }
 
     /**
@@ -80,7 +89,8 @@ class Number
         string $decimalSeparator = '.',
         string $thousandsSeparator = ' '
     ): string {
-        return number_format((float)$value, max(0, $decimals), $decimalSeparator, $thousandsSeparator);
+        // no cast to float: it holds 53 bits, and an integer beyond that would come out changed
+        return number_format($value, max(0, $decimals), $decimalSeparator, $thousandsSeparator);
     }
 
     /**
@@ -128,11 +138,18 @@ class Number
             'TB',
             'PB',
         ];
-        $power = $bytes > 0 ? (int)floor(log($bytes, 1024)) : 0;
-        $power = min($power, count($units) - 1);
 
-        $size      = $bytes / (1024 ** $power);
-        $formatted = number_format($size, $power === 0 ? 0 : max(0, $precision), '.', '');
+        $precision = max(0, $precision);
+        $power     = 0;
+        $size      = (float)$bytes;
+
+        // compare the rounded size: 1048575 bytes are 1023.999 KB, which prints as "1 MB", not "1024 KB"
+        while ($power < count($units) - 1 && round($size, $power === 0 ? 0 : $precision) >= 1024) {
+            $size /= 1024;
+            $power++;
+        }
+
+        $formatted = number_format($size, $power === 0 ? 0 : $precision, '.', '');
 
         // trim trailing zeros of the fraction only - rtrim on the whole string ate the
         // integer part too, turning 500 bytes into "5 B"

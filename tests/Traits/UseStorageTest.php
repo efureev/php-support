@@ -153,4 +153,58 @@ final class UseStorageTest extends TestCase
 
         self::assertNull($subject->hidden());
     }
+
+    public function testIntegerOffsets(): void
+    {
+        $subject = $this->makeSubject();
+
+        $subject[7] = 'seven';
+
+        self::assertTrue(isset($subject[7]));
+        self::assertSame('seven', $subject[7]);
+
+        unset($subject[7]);
+        self::assertFalse(isset($subject[7]));
+    }
+
+    public function testAppending(): void
+    {
+        $subject = $this->makeSubject();
+
+        $subject[] = 'a';
+        $subject[] = 'b';
+
+        self::assertSame('a', $subject[0]);
+        self::assertSame('b', $subject[1]);
+    }
+
+    public function testUnsetOfAKeyNamedLikeTheInternalProperty(): void
+    {
+        $subject = $this->makeSubject();
+
+        $subject['storage'] = 1;
+        unset($subject['storage']);
+
+        self::assertFalse(isset($subject['storage']));
+    }
+
+    public function testACloneCanBeGivenAStorageOfItsOwn(): void
+    {
+        // the recipe from the readme: a trait cannot ship __clone() without colliding with others
+        $subject = new class {
+            use UseStorage;
+
+            public function __clone(): void
+            {
+                $this->storage = clone $this->storage;
+            }
+        };
+
+        $subject->set('role', 'user');
+        $copy = clone $subject;
+        $copy->set('role', 'admin');
+
+        self::assertSame('user', $subject->get('role'));
+        self::assertSame('admin', $copy->get('role'));
+    }
 }

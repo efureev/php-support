@@ -8,6 +8,8 @@ use JsonException;
 use Php\Support\Exceptions\ExceptionInterface;
 use Php\Support\Exceptions\InvalidValueException;
 use Php\Support\Helpers\Json;
+use Php\Support\Tests\Enums\data\IntEnum;
+use Php\Support\Tests\Enums\data\StringsEnum;
 use PHPUnit\Framework\TestCase;
 use Throwable;
 
@@ -274,5 +276,75 @@ final class JsonTest extends TestCase
         self::assertSame("{\n    \"a\": 1\n}", Json::prettyPrint(['a' => 1]));
         self::assertSame('[]', Json::prettyPrint([]));
         self::assertNull(Json::prettyPrint(NAN));
+    }
+
+    public function testEncodeWritesEnumsAndDates(): void
+    {
+        self::assertSame('{"s":"short","i":2}', Json::encode(['s' => StringsEnum::SHORT, 'i' => IntEnum::TWO]));
+
+        // this used to be {"at":[]}: the date was lost without a word
+        $date = new \DateTimeImmutable('2026-01-02 03:04:05', new \DateTimeZone('UTC'));
+        self::assertSame(json_encode(['at' => $date]), Json::encode(['at' => $date]));
+    }
+
+    public function testEncodeFailsOnACycle(): void
+    {
+        $node       = new \stdClass();
+        $node->self = $node;
+
+        self::assertNull(Json::encode($node));
+
+        $this->expectException(InvalidValueException::class);
+        Json::encodeOrThrow($node);
+    }
+
+    public function testEncodeOrThrowSaysWhyWhateverTheOptions(): void
+    {
+        $this->expectException(InvalidValueException::class);
+        $this->expectExceptionMessage('Malformed UTF-8');
+
+        Json::encodeOrThrow("\xB1\x31", JSON_THROW_ON_ERROR);
+    }
+
+    public function testDecodeReturnsNullWhateverTheOptions(): void
+    {
+        self::assertNull(Json::decode('{oops', options: JSON_THROW_ON_ERROR));
+        self::assertNull(Json::decode("\"\xB1\x31\""));
+        self::assertSame('1', Json::decode("\"\xB1\x31\"", options: JSON_INVALID_UTF8_IGNORE));
+    }
+
+    public function testEncodeLetsTheExceptionsOfTheValueThrough(): void
+    {
+        $value = new class implements \JsonSerializable {
+            public function jsonSerialize(): never
+            {
+                throw new InvalidValueException('from the value');
+            }
+        };
+
+        $this->expectExceptionMessage('from the value');
+        Json::encode($value);
+    }
+
+    public function testEncodeOfACycleHonoursTheThrowOption(): void
+    {
+        $node       = new \stdClass();
+        $node->self = $node;
+
+        $this->expectException(JsonException::class);
+        $this->expectExceptionCode(JSON_ERROR_RECURSION);
+        Json::encode($node, JSON_THROW_ON_ERROR);
+    }
+
+    public function testEncodeOrThrowGoesThroughAnOverriddenEncode(): void
+    {
+        $json = new class extends Json {
+            public static function encode($value, int $options = 0, int $depth = 512): string
+            {
+                return 'custom';
+            }
+        };
+
+        self::assertSame('custom', $json::encodeOrThrow(1));
     }
 }

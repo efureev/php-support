@@ -46,7 +46,10 @@ class B64
      */
     public static function encodeSafe(string $data): string
     {
-        return \rtrim(\strtr(self::encode($data), '+/', '-_'), '=');
+        return $data
+            |> self::encode(...)
+            |> (static fn(string $encoded): string => \strtr($encoded, '+/', '-_'))
+            |> (static fn(string $encoded): string => \rtrim($encoded, '='));
     }
 
     /**

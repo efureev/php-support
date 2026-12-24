@@ -9,19 +9,25 @@ use Closure;
 use JsonSerializable;
 use Php\Support\Exceptions\InvalidParamException;
 use Php\Support\Exceptions\MissingPropertyException;
+use Php\Support\Func;
 use Php\Support\Helpers\Arr;
 use Php\Support\Helpers\Json;
 use Php\Support\Interfaces\Arrayable;
 use Stringable;
 use Traversable;
+use UnitEnum;
 
+use function array_all;
+use function array_any;
 use function array_chunk;
+use function array_find;
 use function is_numeric;
 use function min;
 use function max;
 use function implode;
 use function array_sum;
 use function array_intersect;
+use function array_intersect_key;
 use function array_diff;
 use function array_combine;
 use function array_filter;
@@ -43,9 +49,8 @@ use function is_callable;
 use function is_object;
 use function key;
 use function next;
-use function property_exists;
 use function reset;
-use function spl_object_hash;
+use function spl_object_id;
 use function uasort;
 
 /**
@@ -55,7 +60,7 @@ use function uasort;
  * @template-implements Arrayable<TKey,T>
  *
  * @phpstan-type SortComparator (callable(T, T): mixed)|(callable(T, TKey): mixed)|string
- * @phpstan-type SortComparisons array<array-key, SortComparator|array{string, string}>
+ * @phpstan-type SortComparisons array<array-key, SortComparator|array{0: SortComparator, 1?: string|bool}>
  *
  * @phpstan-consistent-constructor
  */
@@ -82,6 +87,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function toArray(): array
     {
         return $this->elements;
@@ -90,6 +96,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function all(): array
     {
         return $this->elements;
@@ -98,6 +105,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * @return array<TKey, T>
      */
+    #[\Override]
     public function jsonSerialize(): array
     {
         return $this->elements;
@@ -109,6 +117,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      * @return Traversable<int|string, mixed>
      * @phpstan-return Traversable<TKey, T>
      */
+    #[\Override]
     public function getIterator(): Traversable
     {
         return new ArrayIterator($this->elements);
@@ -118,6 +127,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      * @param TKey $offset
      * @return bool
      */
+    #[\Override]
     public function offsetExists(mixed $offset): bool
     {
         return $this->containsKey($offset);
@@ -127,6 +137,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      * @param TKey $offset
      * @return T|null
      */
+    #[\Override]
     public function offsetGet(mixed $offset): mixed
     {
         return $this->get($offset);
@@ -137,6 +148,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      * @param T $value
      * @phpstan-param TKey|null $offset
      */
+    #[\Override]
     public function offsetSet(mixed $offset, mixed $value): void
     {
         if (!isset($offset)) {
@@ -152,6 +164,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      * @param TKey $offset
      * @return void
      */
+    #[\Override]
     public function offsetUnset(mixed $offset): void
     {
         $this->remove($offset);
@@ -162,6 +175,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      *
      * @return int<0, max>
      */
+    #[\Override]
     public function count(): int
     {
         return count($this->elements);
@@ -170,14 +184,16 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function containsKey(int|string $key): bool
     {
-        return isset($this->elements[$key]) || array_key_exists($key, $this->elements);
+        return array_key_exists($key, $this->elements);
     }
 
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function get(int|string $key): mixed
     {
         return $this->elements[$key] ?? null;
@@ -187,6 +203,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function set(int|string $key, mixed $value): void
     {
         $this->elements[$key] = $value;
@@ -195,6 +212,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function add(mixed $element): bool
     {
         $this->elements[] = $element;
@@ -205,9 +223,10 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function remove(int|string $key): mixed
     {
-        if (!isset($this->elements[$key]) && !array_key_exists($key, $this->elements)) {
+        if (!array_key_exists($key, $this->elements)) {
             return null;
         }
 
@@ -221,14 +240,16 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function isEmpty(): bool
     {
-        return empty($this->elements);
+        return $this->elements === [];
     }
 
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function getKeys(): array
     {
         return array_keys($this->elements);
@@ -237,6 +258,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function getValues(): array
     {
         return array_values($this->elements);
@@ -248,6 +270,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      *
      * @template TMaybeContained
      */
+    #[\Override]
     public function contains(mixed $element): bool
     {
         return in_array($element, $this->elements, true);
@@ -263,6 +286,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      *
      * @phpstan-template U
      */
+    #[\Override]
     public function map(Closure $func): static
     {
         $keys = array_keys($this->elements);
@@ -286,23 +310,23 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      *
-     * @phpstan-param null|Closure(T,TKey):U $func
+     * @phpstan-param null|Closure(T,TKey):mixed $func
      *
      * @return static
-     * @phpstan-return static<TKey, U>
-     *
-     * @phpstan-template U
+     * @phpstan-return static<array-key, mixed>
      */
+    #[\Override]
     public function mapByKey(string $keyName, ?string $valueName = null, ?Closure $func = null): static
     {
         $result = [];
         foreach ($this->elements as $ind => $element) {
-            if ($valueName === null) {
-                $value = $element;
-            } else {
-                $value = $func ? $func($element, $ind) : $this->getProperty($element, $valueName);
-            }
-            $result[$this->getProperty($element, $keyName)] = $value;
+            $value = match (true) {
+                $func !== null => $func($element, $ind),
+                $valueName !== null => $this->getProperty($element, $valueName),
+                default => $element,
+            };
+
+            $result[Arr::toKey($this->getProperty($element, $keyName))] = $value;
         }
         return $this->createFrom($result);
     }
@@ -322,7 +346,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
         }
 
         if (is_object($target)) {
-            if (property_exists($target, (string)$keyName) || isset($target->$keyName)) {
+            if (Func::isReadable($target, (string)$keyName)) {
                 return $target->$keyName;
             }
 
@@ -340,6 +364,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      * @return static
      * @phpstan-return static<TKey,T>
      */
+    #[\Override]
     public function filter(?Closure $func = null): static
     {
         return $this->createFrom(array_filter($this->elements, $func, ARRAY_FILTER_USE_BOTH));
@@ -351,15 +376,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     public function whereInstanceOf(string|array $type): static
     {
         return $this->filter(
-            static function ($value) use ($type) {
-                foreach ((array)$type as $classType) {
-                    if ($value instanceof $classType) {
-                        return true;
-                    }
-                }
-
-                return false;
-            }
+            static fn($value) => array_any((array)$type, static fn(string $class) => $value instanceof $class)
         );
     }
 
@@ -369,6 +386,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      * @return static
      * @phpstan-return static<TKey,T>
      */
+    #[\Override]
     public function reject(Closure $callback): static
     {
         return $this->filter(static fn($value, $key) => !$callback($value, $key));
@@ -377,6 +395,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function each(callable $func): static
     {
         foreach ($this as $key => $item) {
@@ -391,6 +410,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function transform(Closure $func): static
     {
         $this->elements = array_map($func, $this->elements);
@@ -401,6 +421,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function merge(iterable $items): static
     {
         return $this->createFrom(array_merge($this->elements, Arr::toArray($items)));
@@ -428,6 +449,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function clear(): void
     {
         $this->elements = [];
@@ -436,6 +458,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function removeElement(mixed $element): bool
     {
         $key = array_search($element, $this->elements, true);
@@ -452,6 +475,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function first(): mixed
     {
         return reset($this->elements);
@@ -460,6 +484,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function last(): mixed
     {
         return end($this->elements);
@@ -468,6 +493,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function key(): int|string|null
     {
         return key($this->elements);
@@ -476,6 +502,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function current(): mixed
     {
         return current($this->elements);
@@ -484,6 +511,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function next(): mixed
     {
         return next($this->elements);
@@ -492,6 +520,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function slice(int $offset, ?int $length = null): array
     {
         return array_slice($this->elements, $offset, $length, true);
@@ -500,20 +529,16 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function exists(Closure $func): bool
     {
-        foreach ($this->elements as $key => $element) {
-            if ($func($key, $element)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any($this->elements, static fn($element, $key) => $func($key, $element));
     }
 
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function partition(Closure $func): array
     {
         $matches = $noMatches = [];
@@ -535,15 +560,10 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function testForAll(Closure $func): bool
     {
-        foreach ($this->elements as $key => $element) {
-            if (!$func($key, $element)) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all($this->elements, static fn($element, $key) => $func($key, $element));
     }
 
     /**
@@ -556,6 +576,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      *
      * @template TMaybeContained
      */
+    #[\Override]
     public function indexOf(mixed $element): string|int|bool
     {
         return array_search($element, $this->elements, true);
@@ -564,20 +585,16 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function findFirst(Closure $func): mixed
     {
-        foreach ($this->elements as $key => $element) {
-            if ($func($key, $element)) {
-                return $element;
-            }
-        }
-
-        return null;
+        return array_find($this->elements, static fn($element, $key) => $func($key, $element));
     }
 
     /**
      * {@inheritDoc}
      */
+    #[\Override]
     public function reduce(Closure $func, mixed $initial = null): mixed
     {
         return array_reduce($this->elements, $func, $initial);
@@ -657,6 +674,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
         return $this->createFrom($chunks);
     }
 
+    #[\Override]
     public function clone(): static
     {
         return $this->createFrom($this);
@@ -667,6 +685,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      *
      * @param iterable<array-key, T> $source
      */
+    #[\Override]
     public function concat(iterable $source): static
     {
         $result = $this->clone();
@@ -723,6 +742,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     public function sortBy(array|string|callable $callback, int $options = SORT_REGULAR, bool $descending = false)
     {
         if (is_array($callback) && !is_callable($callback)) {
+            /** @var SortComparisons $callback a callable array is ruled out above */
             return $this->sortByMany($callback);
         }
 
@@ -775,8 +795,8 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
                         $result = $prop($a, $b);
                     } else {
                         $values = [
-                            dataGet($a, $prop),
-                            dataGet($b, $prop),
+                            Func::dataGet($a, $prop),
+                            Func::dataGet($b, $prop),
                         ];
 
                         if (!$ascending) {
@@ -810,6 +830,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      *
      * @throws \InvalidArgumentException
      */
+    #[\Override]
     public function random(callable|int|null $number = null, bool $preserveKeys = false): mixed
     {
         if ($number === null) {
@@ -850,64 +871,57 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
             return $value;
         }
 
-        return fn($item) => Arr::get($item, $value);
+        // an exact key wins over the path, and dataGet() is what makes the path work on objects
+        return static fn($item) => $value !== null && Arr::accessible($item) && Arr::exists($item, $value)
+            ? $item[$value]
+            : Func::dataGet($item, $value);
     }
 
     /**
      * Group an associative array by a field or using a callback.
      *
-     * @param (callable(T, TKey): array-key)|string[]|string $groupBy
+     * @param (callable(T, TKey): mixed)|string[]|string $groupBy
      * @param bool $preserveKeys
      * @phpstan-return static<array-key, static<array-key, T>>
      * @return static<int|string, static<int|string, T>>
      */
+    #[\Override]
     public function groupBy(callable|array|string $groupBy, bool $preserveKeys = false): static
     {
         if (is_array($groupBy) && !$this->useAsCallable($groupBy)) {
+            /** @var string[] $nextGroups a callable array is ruled out above */
             $nextGroups = $groupBy;
-
-            $groupBy = array_shift($nextGroups);
+            $groupBy    = array_shift($nextGroups);
         }
 
         $groupBy = $this->valueRetriever($groupBy);
 
-        $results = [];
+        /** @var array<array-key, static<array-key, T>> $groups */
+        $groups = [];
 
         foreach ($this->elements as $key => $value) {
             $groupKeys = $groupBy($value, $key);
 
-            if (!is_array($groupKeys)) {
-                $groupKeys = [$groupKeys];
-            }
+            foreach (is_array($groupKeys) ? $groupKeys : [$groupKeys] as $groupKey) {
+                $groupKey = Arr::toKey($groupKey);
 
-            foreach ($groupKeys as $groupKey) {
-                $groupKey = match (true) {
-                    is_bool($groupKey) => (int)$groupKey,
-                    $groupKey instanceof \BackedEnum => $groupKey->value,
-                    $groupKey instanceof \Stringable => (string)$groupKey,
-                    default => $groupKey,
-                };
-
-                if (!array_key_exists($groupKey, $results)) {
-                    $results[$groupKey] = $this->createFrom([]);
-                }
-
-                $results[$groupKey]->offsetSet($preserveKeys ? $key : null, $value);
+                $groups[$groupKey] ??= $this->createFrom([]);
+                $groups[$groupKey]->offsetSet($preserveKeys ? $key : null, $value);
             }
         }
-
-        $result = $this->createFrom($results);
 
         if (!empty($nextGroups)) {
-            return $result->map(fn(Collection $item) => $item->groupBy($nextGroups, $preserveKeys));
+            /** @var array<array-key, static<array-key, T>> $groups in fact one level deeper per nested field */
+            $groups = array_map(static fn(self $group) => $group->groupBy($nextGroups, $preserveKeys), $groups);
         }
 
-        return $result;
+        return $this->createFrom($groups);
     }
 
+    #[\Override]
     public function __toString(): string
     {
-        return self::class . '@' . spl_object_hash($this);
+        return self::class . '@' . spl_object_id($this);
     }
 
     /**
@@ -1033,7 +1047,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * Key the collection by a field or a callback.
      *
-     * @param (callable(T, TKey): array-key)|string|int $keyBy
+     * @param (callable(T, TKey): mixed)|string|int $keyBy
      *
      * @return static<array-key, T>
      */
@@ -1069,7 +1083,10 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     {
         $values = $field === null ? $this->elements : Arr::pluck($this->elements, $field);
 
-        return implode($glue, array_map(static fn($value) => (string)$value, $values));
+        return implode(
+            $glue,
+            array_map(static fn($value) => (string)($value instanceof UnitEnum ? Arr::toKey($value) : $value), $values)
+        );
     }
 
     /**
@@ -1136,7 +1153,9 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     public function diff(iterable $items): static
     {
-        return $this->createFrom(array_diff($this->elements, Arr::toArray($items)));
+        $rest = array_diff(self::comparable($this->elements), self::comparable(Arr::toArray($items)));
+
+        return $this->createFrom(array_intersect_key($this->elements, $rest));
     }
 
     /**
@@ -1148,7 +1167,24 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     public function intersect(iterable $items): static
     {
-        return $this->createFrom(array_intersect($this->elements, Arr::toArray($items)));
+        $common = array_intersect(self::comparable($this->elements), self::comparable(Arr::toArray($items)));
+
+        return $this->createFrom(array_intersect_key($this->elements, $common));
+    }
+
+    /**
+     * array_diff() and array_intersect() compare elements as strings, which an enum cannot become.
+     *
+     * @param array<array-key, mixed> $items
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function comparable(array $items): array
+    {
+        return array_map(
+            static fn($item) => $item instanceof UnitEnum ? "\0" . $item::class . "\0" . $item->name : $item,
+            $items
+        );
     }
 
     /**
@@ -1178,7 +1214,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
     /**
      * JSON representation of the collection.
      */
-    public function toJson(int $options = 320): ?string
+    public function toJson(int $options = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE): ?string
     {
         return Json::encode($this->elements, $options);
     }
@@ -1249,13 +1285,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     public function every(callable $callback): bool
     {
-        foreach ($this->elements as $key => $element) {
-            if (!$callback($element, $key)) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all($this->elements, $callback);
     }
 
     /**
@@ -1265,19 +1295,13 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
      */
     public function some(callable $callback): bool
     {
-        foreach ($this->elements as $key => $element) {
-            if ($callback($element, $key)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any($this->elements, $callback);
     }
 
     /**
      * How many times each value - or each result of the callback - occurs.
      *
-     * @param (callable(T, TKey): array-key)|string|null $callback
+     * @param (callable(T, TKey): mixed)|string|null $callback
      *
      * @return static<array-key, int<1, max>>
      */
@@ -1286,13 +1310,7 @@ class ArrayCollection implements Collection, Stringable, JsonSerializable, Array
         $result = [];
 
         foreach ($this->resolveValues($callback) as $value) {
-            $key = match (true) {
-                is_bool($value) => (int)$value,
-                $value instanceof \BackedEnum => $value->value,
-                $value instanceof Stringable => (string)$value,
-                default => $value,
-            };
-
+            $key          = Arr::toKey($value);
             $result[$key] = ($result[$key] ?? 0) + 1;
         }
 

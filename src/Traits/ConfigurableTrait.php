@@ -6,6 +6,7 @@ namespace Php\Support\Traits;
 
 use ArrayAccess;
 use Php\Support\Exceptions\InvalidParamException;
+use Php\Support\Func;
 
 /**
  * Configures an object from a map of attributes, through setters or declared properties.
@@ -55,7 +56,7 @@ trait ConfigurableTrait
 
     protected function callSetterProp(string $key, mixed $value): bool
     {
-        if ($method = findSetterMethodByProp($this, $key)) {
+        if ($method = Func::findSetterMethod($this, $key)) {
             $this->$method($value);
 
             return true;

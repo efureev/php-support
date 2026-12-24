@@ -6,6 +6,53 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 
 ## [Unreleased]
 
+### Added
+
+- Support PHP 8.6 and test on it: the whole suite, PHPStan included, runs on 8.5 and 8.6
+- Add `RecursionException`, a kind of `InvalidValueException`, for a value that contains itself
+
+### Changed
+
+- `Storage::merge` merges nested maps key by key, as its description always said, instead of replacing them: merging `['db' => ['host' => 'b']]` no longer drops `db.port`. An empty array therefore no longer clears a map, use `set` for that. A nested list is still replaced, and still replaces a map, as a whole
+- `Arr::set` and `Arr::remove`, and `Storage` with them, go into a nested `ArrayAccess` object like `Arr::get` does. `Arr::set` used to replace the object with an array
+- `Arr::fromPostgresArray` treats an apostrophe as a part of the text. PostgreSQL quotes with `"` only, and `{it's,ok}` used to be read as an empty array
+- `Arr::fromPostgresArray` returns negative integers as `int` rather than `float`, and keeps as strings the integers an `int` cannot hold unchanged: `99999999999999999999` used to become `PHP_INT_MAX`, and `007` became `7`
+- `Arr::keyBy` and `ArrayCollection::keyBy` always read a string as a field name. A field called `date` or `key` used to call the function of that name
+- A field name given to `sum`, `avg`, `min`, `max`, `median`, `sortBy`, `groupBy`, `countBy` and `unique` works on objects too. It used to read as `null`, which made `sum('price')` a silent `0`
+- Grouping and indexing by a fraction keeps the fraction in the key: `1.2` and `1.9` used to share the group `1`
+- `Arr::dataToArray` and `Json::encode` convert an enum to its value, or to its name when it has none, instead of an array of both
+- `Arr::flatten` with a depth of `0` leaves the nesting alone instead of removing all of it
+- `ArrayCollection::mapByKey` applies the callback even when no value name is given
+- `Str::ucFirst` uses the title case of a letter: `ß` becomes `Ss`, not `SS`
+- `Str::ulid` rejects a timestamp that is negative or wider than 48 bits
+- `Bit` rejects a binary string wider than an integer
+- The string form of `ArrayCollection` ends with the object id: `spl_object_hash()` is deprecated in PHP 8.6
+- `Arr::dataToArray` walks nested values itself and does not call a method overriding it for them
+- `HashCollection::keys`, `map` and `filter` give a numeric key as a string, as the other callbacks do
+- The package calls its own helpers through `Func`, so a global function of the same name declared by another package cannot change how it works
+
+### Fixed
+
+- Fix `Json::encode` and `Arr::dataToArray` losing dates: a `DateTimeInterface` became `[]`
+- Fix `Json::encode` and `Arr::dataToArray` exhausting the memory on an object that contains itself: the first returns `null`, or throws when asked to by `JSON_THROW_ON_ERROR`, the second throws `RecursionException`
+- Fix `Json::encode`, `Arr::dataToArray`, `Arr::toIndexedArray` and `Arr::sortRecursive` changing the array of the caller when one of its elements is a reference
+- Fix `Json::encodeOrThrow` letting `JsonException` through when called with `JSON_THROW_ON_ERROR`
+- Fix `Arr::remove` looking up a key inside the branch of the previous one: removing `['x.y', 'z']` could delete `x.z` and keep `z`
+- Fix `dataGet` and `mapByKey` failing on a property that is private, protected, static, uninitialised or write-only instead of treating it as missing
+- Fix elements of a generator getting lost when its integer keys repeat, as they do after `yield from`
+- Fix `ArrayCollection::diff`, `intersect` and `implode` failing on enums
+- Fix `pluck`, `keyBy`, `groupBy`, `countBy` and `prepend` raising a deprecation on PHP 8.5 when the key is `null`, and failing when it is an enum
+- Fix integer offsets of `Storage`, `UseStorage` and `HashCollection`, which raised a `TypeError`, and integer keys in `Arr::has` and `Arr::remove`
+- Fix `unset($object['storage'])` failing on an object with `UseStorage`
+- Fix `$storage[] = $value` overwriting the previously appended element
+- Fix `Arr::toPostgresArray`, `Arr::toPostgresPoint` and `Point::toPgDB` rounding floats to 14 digits and raising a warning on `NAN`
+- Fix `Arr::toPostgresArray` failing on enums, and `Arr::fromPostgresArrayWithBraces` ignoring custom braces of nested arrays
+- Fix `ConditionalHandler` raising a `TypeError` when the condition returns anything but a boolean
+- Fix `Str::toDelimited` doubling a delimiter of several characters, and `Str::slugify` cutting letters off the text when the separator is made of letters
+- Fix `Number::format` changing integers above 2^53, and `Number::isInteger` warning on floats outside the `int` range and missing whole ones from `1.0e14` up
+- Fix `Number::humanize` for sizes below one byte and for those that round up to the next unit: `1048575` is `1 MB`, not `1024 KB`
+- Fix `casesToEscapeString` not escaping an apostrophe inside a value
+
 ## v6.1.3
 
 No code changes: the library itself is byte-for-byte what 6.1.2 shipped, only less is downloaded with it.

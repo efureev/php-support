@@ -1049,4 +1049,46 @@ final class StrTest extends TestCase
         // the left side gets zero characters, which exercises the empty-repeat path
         self::assertSame('ab-', Str::padBoth('ab', 3, '-'));
     }
+
+    #[Test]
+    public function delimiterOfSeveralCharactersIsNotDoubled(): void
+    {
+        self::assertSame('foo::bar', Str::toDelimited('fooBar', '::'));
+        self::assertSame('foo::bar', Str::toDelimited('foo Bar', '::'));
+        self::assertSame('FOO::BAR', Str::toScreamingDelimited('fooBar', '::', true));
+        self::assertSame('foobar', Str::toDelimited('fooBar', ''));
+    }
+
+    #[Test]
+    public function slugSeparatorIsTrimmedAsAWhole(): void
+    {
+        // trim() took the separator for a set of letters: 'dana-and-lee' lost its 'dana'
+        self::assertSame('danaandlee', Str::slugify('Dana Lee', 'and'));
+        self::assertSame('a--b', Str::slugify('  a b  ', '--'));
+        self::assertSame('a..b', Str::slugify(' a b ', '..'));
+    }
+
+    #[Test]
+    public function ulidRejectsATimestampItCannotHold(): void
+    {
+        self::assertSame('7ZZZZZZZZZ', substr(Str::ulid(2 ** 48 - 1), 0, 10));
+
+        foreach ([-1, 2 ** 48] as $timestamp) {
+            try {
+                Str::ulid($timestamp);
+                self::fail("$timestamp should be rejected");
+            } catch (InvalidParamException $e) {
+                self::assertSame('timestampMs', $e->name);
+            }
+        }
+    }
+
+    #[Test]
+    public function trimsAnAffixByItsOwnLength(): void
+    {
+        self::assertSame('мир', Str::trimPrefix('привет-мир', 'привет-'));
+        self::assertSame('привет', Str::trimSuffix('привет-мир', '-мир'));
+        self::assertSame('abc', Str::trimPrefix('abc', ''));
+        self::assertSame('abc', Str::trimSuffix('abc', ''));
+    }
 }

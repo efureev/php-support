@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Php\Support\Traits;
 
+use Php\Support\Func;
+
 /**
  * Trait TraitInitializer
  */
@@ -25,20 +27,18 @@ trait TraitInitializer
     {
         $class = static::class;
 
-        static::$traitInitializers[$class] = [];
-
-        $traits = static::parentBootTraits();
-
+        $traits       = static::parentBootTraits();
+        $initializers = [];
 
         foreach ($traits as $trait) {
-            if (method_exists($class, $method = 'initialize' . class_basename($trait))) {
-                static::$traitInitializers[$class][] = $method;
+            $method = 'initialize' . Func::classBasename($trait);
 
-                static::$traitInitializers[$class] = \array_unique(
-                    static::$traitInitializers[$class]
-                );
+            if (method_exists($class, $method)) {
+                $initializers[$method] = $method;
             }
         }
+
+        static::$traitInitializers[$class] = array_values($initializers);
 
         return $traits;
     }

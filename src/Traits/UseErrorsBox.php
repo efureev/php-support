@@ -51,11 +51,7 @@ trait UseErrorsBox
      */
     public function firstError(): ?string
     {
-        foreach ($this->errors as $error) {
-            return $error;
-        }
-
-        return null;
+        return array_first($this->errors);
     }
 
     /**

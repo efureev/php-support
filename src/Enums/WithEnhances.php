@@ -74,13 +74,7 @@ trait WithEnhances
      */
     public static function tryFromName(string $name): ?static
     {
-        foreach (static::cases() as $case) {
-            if ($case->name === $name) {
-                return $case;
-            }
-        }
-
-        return null;
+        return array_find(static::cases(), static fn(self $case) => $case->name === $name);
     }
 
     /**

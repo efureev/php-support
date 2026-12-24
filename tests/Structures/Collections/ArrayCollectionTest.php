@@ -8,6 +8,8 @@ use Php\Support\Exceptions\InvalidParamException;
 use Php\Support\Exceptions\MissingPropertyException;
 use Php\Support\Interfaces\Arrayable;
 use Php\Support\Structures\Collections\ArrayCollection;
+use Php\Support\Tests\Enums\data\PureEnum;
+use Php\Support\Tests\Helpers\PropertyVisibility;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
@@ -80,6 +82,7 @@ final class ArrayCollectionTest extends TestCase
     #[Test]
     public function arrayAccess(): void
     {
+        /** @var ArrayCollection<int|string, int> $c */
         $c = new ArrayCollection(['a' => 1]);
 
         self::assertTrue(isset($c['a']));
@@ -1028,5 +1031,133 @@ final class ArrayCollectionTest extends TestCase
 
         self::assertCount(2, $sorted);
         self::assertSame([1, 1], array_column($sorted->all(), 'a'));
+    }
+
+    #[Test]
+    public function fieldNamesWorkOnObjects(): void
+    {
+        // sum('price') used to be 0 and groupBy('team') a single '' group, without any error
+        $rows = new ArrayCollection(
+            [
+                (object)[
+                    'team'  => 'b',
+                    'price' => 5,
+                    'owner' => (object)['name' => 'x'],
+                ],
+                (object)[
+                    'team'  => 'a',
+                    'price' => 7,
+                    'owner' => (object)['name' => 'y'],
+                ],
+            ]
+        );
+
+        self::assertSame(12, $rows->sum('price'));
+        self::assertSame(7, $rows->max('price'));
+        self::assertSame(['b', 'a'], $rows->groupBy('team')->getKeys());
+        self::assertSame(['a', 'b'], $rows->sortBy('team')->values()->pluck('team')->all());
+        self::assertSame(['x' => 1, 'y' => 1], $rows->countBy('owner.name')->all());
+        self::assertCount(2, $rows->unique('owner.name'));
+
+        $mixed = new ArrayCollection([['owner' => (object)['age' => 3]], ['owner.age' => 4]]);
+        self::assertSame(7, $mixed->sum('owner.age'), 'an exact key wins over the path');
+    }
+
+    #[Test]
+    public function groupingByAValueThatIsNotAKey(): void
+    {
+        // null raised a deprecation on PHP 8.5, a fraction was truncated into a neighbour's group
+        $rows = new ArrayCollection([['c' => null], ['c' => 1.2], ['c' => 1.9], ['c' => PureEnum::First]]);
+
+        self::assertSame(['', '1.2', '1.9', 'First'], $rows->groupBy('c')->getKeys());
+        self::assertSame(['', '1.2', '1.9', 'First'], $rows->countBy('c')->getKeys());
+        self::assertSame(['', '1.2', '1.9', 'First'], $rows->mapByKey('c')->getKeys());
+    }
+
+    #[Test]
+    public function keyByAFieldNamedLikeAFunction(): void
+    {
+        self::assertSame(['k'], (new ArrayCollection([['key' => 'k']]))->keyBy('key')->getKeys());
+    }
+
+    #[Test]
+    public function mapByKeyDoesNotReachForAPrivateProperty(): void
+    {
+        $this->expectException(MissingPropertyException::class);
+
+        (new ArrayCollection([new PropertyVisibility()]))->mapByKey('private');
+    }
+
+    #[Test]
+    public function mapByKeyAppliesTheCallbackWithoutAValueName(): void
+    {
+        $c = new ArrayCollection([['id' => 1, 'name' => 'a']]);
+
+        self::assertSame([1 => 'A'], $c->mapByKey('id', func: static fn($row) => strtoupper($row['name']))->all());
+    }
+
+    #[Test]
+    public function groupByFillsTheGroupsThroughOffsetSet(): void
+    {
+        $c = new class ([1, 2]) extends ArrayCollection {
+            public function offsetSet(mixed $offset, mixed $value): void
+            {
+                parent::offsetSet($offset, $value * 10);
+            }
+        };
+
+        self::assertSame([10, 20], $c->groupBy(static fn() => 'all')->get('all')->all());
+    }
+
+    #[Test]
+    public function enumsCanBeComparedAndJoined(): void
+    {
+        $c = new ArrayCollection([PureEnum::First, PureEnum::Second, 'First']);
+
+        self::assertSame([1 => PureEnum::Second, 2 => 'First'], $c->diff([PureEnum::First])->all());
+        self::assertSame([PureEnum::First], $c->intersect([PureEnum::First])->all());
+        self::assertSame('First,Second,First', $c->implode(','));
+    }
+
+    #[Test]
+    public function aGeneratorWithRepeatedKeysIsUsedWhole(): void
+    {
+        $generator = static function (): \Generator {
+            yield 1;
+            yield from [
+                2,
+                3,
+            ];
+        };
+
+        $c = new ArrayCollection([1, 2, 3, 4]);
+
+        self::assertSame([3 => 4], $c->diff($generator())->all());
+        self::assertSame([1, 2, 3], $c->intersect($generator())->all());
+        self::assertSame([0, 1, 2, 3], (new ArrayCollection([0]))->merge($generator())->all());
+    }
+
+    #[Test]
+    public function mapByKeyKeepsANullBehindAMagicGetter(): void
+    {
+        $user = static fn(int $id, ?string $nick) => new class ($id, $nick) {
+            public function __construct(private readonly int $id, private readonly ?string $nick)
+            {
+            }
+
+            public function __get(string $name): mixed
+            {
+                return $this->$name;
+            }
+
+            public function __isset(string $name): bool
+            {
+                return isset($this->$name);
+            }
+        };
+
+        $c = new ArrayCollection([$user(1, null), $user(2, 'bob')]);
+
+        self::assertSame([1 => null, 2 => 'bob'], $c->mapByKey('id', 'nick')->all());
     }
 }

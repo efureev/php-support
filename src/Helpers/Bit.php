@@ -50,8 +50,12 @@ class Bit
     protected static function toInt(int|string $value): int
     {
         if (is_string($value)) {
-            if (!preg_match('/^[01]+$/', $value)) {
+            if (!preg_match('/^[01]+$/D', $value)) {
                 throw new InvalidParamException("Value must be a binary string, '$value' given", 'value');
+            }
+
+            if (strlen(ltrim($value, '0')) > PHP_INT_SIZE * 8 - 1) {
+                throw new InvalidParamException("Value does not fit into an integer, '$value' given", 'value');
             }
 
             return (int)bindec($value);
@@ -96,7 +100,7 @@ class Bit
      */
     public static function grant(array $list): int
     {
-        return array_reduce($list, fn(int $prev, int $next) => $prev | $next, 0);
+        return array_reduce($list, static fn(int $prev, int $next) => $prev | $next, 0);
     }
 
     /**

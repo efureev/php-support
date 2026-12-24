@@ -17,12 +17,8 @@ use Php\Support\Interfaces\Jsonable;
  */
 class GeoPoint extends Point
 {
-    /**
-     * @param int $options
-     *
-     * @return string|null
-     */
-    public function toJson($options = 320): ?string
+    #[\Override]
+    public function toJson(int $options = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE): ?string
     {
         return Json::encode(
             [
@@ -38,6 +34,7 @@ class GeoPoint extends Point
      *
      * @return Jsonable|null `null` when the JSON does not describe a geo point
      */
+    #[\Override]
     public static function fromJson(?string $string): ?Jsonable
     {
         $array = Json::decode($string);

@@ -350,4 +350,55 @@ final class HashCollectionTest extends TestCase
         self::assertSame(['a' => 3, 'c' => 2], $groups['big']->all());
         self::assertSame(['b' => 1], $groups['small']->all());
     }
+
+    #[Test]
+    public function numericKeysStayUsable(): void
+    {
+        // PHP stores '10' as the integer 10, which the string-typed accessors then rejected
+        $c = new HashCollection();
+        $c->set('10', 'x');
+
+        foreach ($c as $key => $value) {
+            self::assertTrue(isset($c[$key]));
+            self::assertSame($value, $c[$key]);
+        }
+
+        $keys = [];
+        $c->each(
+            static function (string $value, string $key) use (&$keys): void {
+                $keys[] = $key;
+            }
+        );
+        self::assertSame(['10'], $keys);
+        self::assertSame('10', $c->reduce(static fn(?string $carry, string $value, string $key) => $key));
+
+        $c->offsetUnset(10);
+        self::assertTrue($c->isEmpty());
+    }
+
+    #[Test]
+    public function groupByNull(): void
+    {
+        self::assertSame([''], array_keys((new HashCollection(['a' => 1]))->groupBy(static fn() => null)));
+    }
+
+    #[Test]
+    public function mapAndFilterReceiveStringKeys(): void
+    {
+        $c = new HashCollection();
+        $c->set('10', 'x');
+
+        self::assertSame(['x'], $c->filter(static fn(string $value, string|int $key) => $key === '10')->values());
+        self::assertSame(['string'], $c->map(static fn(string $value, string|int $key) => gettype($key))->values());
+        self::assertSame([], (new HashCollection(['a' => 0]))->filter()->all());
+    }
+
+    #[Test]
+    public function filterConvertsScalarsForTheCallbackLikeArrayFilter(): void
+    {
+        $c = new HashCollection(['age' => '42', 'zip' => '7']);
+
+        // @phpstan-ignore argument.type (the mismatch is the point)
+        self::assertSame(['age' => '42'], $c->filter(static fn(int $value) => $value > 10)->all());
+    }
 }

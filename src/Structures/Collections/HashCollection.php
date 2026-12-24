@@ -11,6 +11,7 @@ use Countable;
 use IteratorAggregate;
 use JsonSerializable;
 use Php\Support\Exceptions\InvalidParamException;
+use Php\Support\Helpers\Arr;
 use Php\Support\Interfaces\Arrayable;
 use Traversable;
 
@@ -26,6 +27,11 @@ use function in_array;
 use function implode;
 
 /**
+ * A string-keyed map.
+ *
+ * PHP turns a numeric string key into an integer, so iterating yields 10 for '10'. The accessors take
+ * that back, and callbacks always receive a string.
+ *
  * @template T
  * @template TO of object
  * @implements ArrayAccess<string, T>
@@ -58,6 +64,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
      *
      * @return array<string, T>
      */
+    #[\Override]
     public function toArray(): array
     {
         return $this->elements;
@@ -66,6 +73,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
     /**
      * @return array<string, T>
      */
+    #[\Override]
     public function jsonSerialize(): array
     {
         return $this->elements;
@@ -81,7 +89,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
      */
     public function hasKey(string $key): bool
     {
-        return isset($this->elements[$key]) || array_key_exists($key, $this->elements);
+        return array_key_exists($key, $this->elements);
     }
 
     /**
@@ -130,7 +138,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
      */
     public function remove(string $key): mixed
     {
-        if (!isset($this->elements[$key]) && !array_key_exists($key, $this->elements)) {
+        if (!array_key_exists($key, $this->elements)) {
             return null;
         }
 
@@ -143,6 +151,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
     /**
      * @return int<0, max>
      */
+    #[\Override]
     public function count(): int
     {
         return count($this->elements);
@@ -151,9 +160,10 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
     /**
      * @param string $offset
      */
+    #[\Override]
     public function offsetExists(mixed $offset): bool
     {
-        return $this->hasKey($offset);
+        return $this->hasKey((string)$offset);
     }
 
     /**
@@ -161,19 +171,21 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
      *
      * @return T|null
      */
+    #[\Override]
     public function offsetGet(mixed $offset): mixed
     {
-        return $this->get($offset);
+        return $this->get((string)$offset);
     }
 
     /**
      * @param string|null $offset
      * @param T $value
      */
+    #[\Override]
     public function offsetSet(mixed $offset, mixed $value): void
     {
         if (isset($offset)) {
-            $this->set($offset, $value);
+            $this->set((string)$offset, $value);
 
             return;
         }
@@ -196,9 +208,10 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
     /**
      * @param string $offset
      */
+    #[\Override]
     public function offsetUnset(mixed $offset): void
     {
-        $this->remove($offset);
+        $this->remove((string)$offset);
     }
 
     /**
@@ -206,7 +219,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
      */
     public function isEmpty(): bool
     {
-        return empty($this->elements);
+        return $this->elements === [];
     }
 
     /**
@@ -242,7 +255,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
      */
     public function find(Closure $func): mixed
     {
-        return array_find($this->elements, fn($element, $key) => $func($key, $element));
+        return array_find($this->elements, static fn($element, $key) => $func((string)$key, $element));
     }
 
     /**
@@ -262,6 +275,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
     /**
      * @return Traversable<string, T>
      */
+    #[\Override]
     public function getIterator(): Traversable
     {
         return new ArrayIterator($this->elements);
@@ -274,7 +288,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
      */
     public function keys(): array
     {
-        return array_keys($this->elements);
+        return array_map(strval(...), array_keys($this->elements));
     }
 
     /**
@@ -297,7 +311,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
      */
     public function map(Closure $func): static
     {
-        $keys = array_keys($this->elements);
+        $keys = $this->keys();
         $map  = array_map($func, $this->elements, $keys);
 
         return $this->createFrom(array_combine($keys, $map));
@@ -312,7 +326,16 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
      */
     public function filter(?Closure $func = null): static
     {
-        return $this->createFrom(array_filter($this->elements, $func, ARRAY_FILTER_USE_BOTH));
+        $verdicts = $this->elements;
+
+        if ($func !== null) {
+            // The callback is called by array_map() and not from here: a call from this file would be
+            // strict about scalar types, and `fn(int $value)` would stop accepting '42'
+            $keys     = $this->keys();
+            $verdicts = array_combine($keys, array_map($func, $this->elements, $keys));
+        }
+
+        return $this->createFrom(array_intersect_key($this->elements, array_filter($verdicts)));
     }
 
     /**
@@ -323,7 +346,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
     public function each(callable $func): static
     {
         foreach ($this->elements as $key => $element) {
-            if ($func($element, $key) === false) {
+            if ($func($element, (string)$key) === false) {
                 break;
             }
         }
@@ -345,7 +368,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
         $result = $initial;
 
         foreach ($this->elements as $key => $element) {
-            $result = $func($result, $element, $key);
+            $result = $func($result, $element, (string)$key);
         }
 
         return $result;
@@ -371,7 +394,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
         $marks = [];
 
         foreach ($this->elements as $key => $element) {
-            $marks[$key] = $callback === null ? $element : $callback($element, $key);
+            $marks[$key] = $callback === null ? $element : $callback($element, (string)$key);
         }
 
         $descending ? arsort($marks) : asort($marks);
@@ -397,7 +420,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
         $matches = $noMatches = [];
 
         foreach ($this->elements as $key => $element) {
-            if ($func($element, $key)) {
+            if ($func($element, (string)$key)) {
                 $matches[$key] = $element;
             } else {
                 $noMatches[$key] = $element;
@@ -413,7 +436,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
     /**
      * Group the elements by the key the callback returns.
      *
-     * @param Closure(T, string):array-key $groupBy
+     * @param Closure(T, string):mixed $groupBy
      *
      * @return array<array-key, static<T, TO>>
      */
@@ -422,7 +445,7 @@ class HashCollection implements ArrayAccess, Countable, IteratorAggregate, JsonS
         $groups = [];
 
         foreach ($this->elements as $key => $element) {
-            $groups[$groupBy($element, $key)][$key] = $element;
+            $groups[Arr::toKey($groupBy($element, (string)$key))][$key] = $element;
         }
 
         return array_map(fn(array $group) => $this->createFrom($group), $groups);
