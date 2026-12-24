@@ -1,0 +1,20 @@
+{
+    // Mutation testing: Infection changes src/ in small ways, one at a time, and runs the tests that
+    // cover the changed line. A change that no test notices points at a check that is missing.
+    // Run it with `make mutation`, see CONTRIBUTING.md.
+    "$schema": "vendor/infection/infection/resources/schema.json",
+    "source": {
+        "directories": ["src"]
+    },
+    "timeout": 10,
+    // The share of the changes that the tests have to notice, in percent. It may only grow. 100 is out
+    // of reach: some changes make no difference, such as `$x - 0` instead of `$x + 0`.
+    "minMsi": 93,
+    "logs": {
+        "text": "storage/mutation/infection.log",
+        "html": "storage/mutation/infection.html"
+    },
+    "mutators": {
+        "@default": true
+    }
+}

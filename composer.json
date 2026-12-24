@@ -28,6 +28,7 @@
   },
   "require-dev": {
     "ergebnis/composer-normalize": "^2.59",
+    "infection/infection": "^0.35.16",
     "phpstan/phpstan": "^2.4.1",
     "phpunit/phpunit": "^13.5",
     "squizlabs/php_codesniffer": "^4.0.4"
@@ -51,11 +52,13 @@
   },
   "config": {
     "allow-plugins": {
-      "ergebnis/composer-normalize": true
+      "ergebnis/composer-normalize": true,
+      "infection/extension-installer": false
     }
   },
   "scripts": {
     "cs-fix": "@php ./vendor/bin/phpcbf",
+    "mutation": "@php -d memory_limit=-1 ./vendor/bin/infection --threads=max --show-mutations=0 --no-progress",
     "normalize-check": "@composer normalize --dry-run --no-check-lock",
     "phpcs": "@php ./vendor/bin/phpcs",
     "phpstan": "@php ./vendor/bin/phpstan analyze -c phpstan.neon --no-progress --ansi",
