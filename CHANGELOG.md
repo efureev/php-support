@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog][keepachangelog] and this project adher
 - `Arr::flatten` with a depth of `0` or less leaves the nesting alone instead of removing all of it
 - `flatten` goes into nested collections, so `$collection->chunk(2)->flatten()` gives the elements back, and `collapse` takes any iterable: it used to drop `HashCollection`, `Storage` and `ArrayObject`
 - `sortBy` with several fields throws `InvalidParamException` on a direction it does not know, which used to mean "descending". It knows `true` and `false`, `asc` and `desc`, `SORT_ASC` and `SORT_DESC`, and the `SortDirection` enum of PHP 8.6
+- `ArrayCollection::sortBy` and `groupBy` read an array of strings as names of fields and never call it. `sortBy(['Foo', 'bar'])` and `groupBy(['Foo', 'bar'])` used to run `Foo::bar()`, which let names of fields taken from a request choose the method. Pass `Foo::bar(...)` or `[$object, 'bar']` instead
 - `Arr::set`, and `Storage` with it, writes to the exact top-level key when there is one, as `Arr::get` reads it: `db.host` of `['db.host' => 'a']` used to go to `['db' => ['host' => …]]`, where the next read did not see it
 - `ArrayCollection::unless` passes the value itself to the callbacks, not its negation
 - `UseStorage` and `UseConfigurableStorage` write to a declared property that has no value yet, so its type is checked. The value used to go to the storage, and reading the property was an error
