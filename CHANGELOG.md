@@ -113,6 +113,12 @@ See [UPGRADE.md](./UPGRADE.md) for migration instructions.
 - Fix `Arr::fromPostgresArray` taking twice as long for every `{` that is not closed, so that a string of 40 braces could keep a process busy for hours
 - `ArrayCollection::sortBy` and `groupBy` no longer let names of fields taken from a request choose a static method to run, see the entry under Changed
 
+## v6.1.4
+
+### Security
+
+- Fix `Arr::fromPostgresArray` taking twice as long for every nested `{` that is not closed, so that a string of 40 braces could keep a process busy for hours. Of such a text it returns the elements before the array that is cut off, and well-formed literals are read as before. In 7.0 a literal that is cut off is an error
+
 ## v6.1.3
 
 No code changes: the library itself is byte-for-byte what 6.1.2 shipped, only less is downloaded with it.
@@ -586,6 +592,8 @@ See [UPGRADE.md](./UPGRADE.md) for migration instructions.
 [Unreleased]: https://github.com/efureev/php-support/compare/v7.0.0...HEAD
 
 [7.0.0]: https://github.com/efureev/php-support/compare/v6.1.3...v7.0.0
+
+[6.1.4]: https://github.com/efureev/php-support/compare/v6.1.3...v6.1.4
 
 [6.1.3]: https://github.com/efureev/php-support/compare/v6.1.2...v6.1.3
 
